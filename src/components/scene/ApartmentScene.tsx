@@ -164,16 +164,27 @@ export function ApartmentScene({
 
         {/* Piano di base studio con ombra morbida */}
         <ContactShadows
-          position={[cmToM(385), cmToM(-18.1), cmToM(145)]}
+          position={[cmToM(405), cmToM(-18.1), cmToM(135)]}
           opacity={0.34}
-          scale={18}
+          scale={19}
           blur={2.2}
           far={4}
           color="#3b362e"
         />
 
         {/* Struttura architettonica e vani */}
-        <Structure wallMode={wallMode} activeRoom={activeRoom} onSelectRoom={onSelectRoom} />
+        <Structure
+          wallMode={wallMode}
+          activeRoom={activeRoom}
+          doorSwingSeverity={
+            analysis.gaps.wardrobeToDoorSwingCm < -10
+              ? 'collision'
+              : analysis.gaps.wardrobeToDoorSwingCm < 5
+                ? 'warning'
+                : 'ok'
+          }
+          onSelectRoom={onSelectRoom}
+        />
 
         {/* Arredi */}
         <KitchenFurniture />

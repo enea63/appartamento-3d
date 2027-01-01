@@ -35,6 +35,7 @@ interface HudOverlayProps {
   onChangeWardrobeWidth: (cm: number) => void;
   onChangeWardrobeDepth: (cm: number) => void;
   onResetWardrobe: () => void;
+  onTestWardrobe245: () => void;
 }
 
 const WALL_MODE_LABELS: Record<WallMode, string> = {
@@ -65,6 +66,7 @@ export function HudOverlay({
   onChangeWardrobeWidth,
   onChangeWardrobeDepth,
   onResetWardrobe,
+  onTestWardrobe245,
 }: HudOverlayProps) {
   const issueCount = analysis.collisionCount + analysis.warningCount;
   const worstBadgeSeverity: CheckSeverity =
@@ -140,14 +142,24 @@ export function HudOverlay({
               <section className="param-section">
                 <div className="param-section-head">
                   <span className="param-section-title">Armadio ante scorrevoli</span>
-                  <button
-                    id="btn-reset-wardrobe"
-                    type="button"
-                    className="reset-mini-btn"
-                    onClick={onResetWardrobe}
-                  >
-                    275×62 cm
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      id="btn-test-wardrobe-245"
+                      type="button"
+                      className="reset-mini-btn"
+                      onClick={onTestWardrobe245}
+                    >
+                      Test 245 cm
+                    </button>
+                    <button
+                      id="btn-reset-wardrobe"
+                      type="button"
+                      className="reset-mini-btn"
+                      onClick={onResetWardrobe}
+                    >
+                      275×62 cm
+                    </button>
+                  </div>
                 </div>
 
                 <div className="slider-row">

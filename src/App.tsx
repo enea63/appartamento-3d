@@ -55,6 +55,11 @@ export function App() {
     setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
   }, []);
 
+  const handleTestWardrobe245 = useCallback(() => {
+    setWardrobeWidthCm(WARDROBE_DEFAULTS.testWidthCm);
+    setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
+  }, []);
+
   return (
     <main className="app-shell">
       <ApartmentScene
@@ -84,6 +89,7 @@ export function App() {
         onChangeWardrobeWidth={setWardrobeWidthCm}
         onChangeWardrobeDepth={setWardrobeDepthCm}
         onResetWardrobe={handleResetWardrobe}
+        onTestWardrobe245={handleTestWardrobe245}
       />
     </main>
   );

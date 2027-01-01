@@ -28,7 +28,7 @@ export function KitchenFurniture() {
       <BoxCm
         x={runX + depth - 1.5}
         y={counterH}
-        z={66}
+        z={62}
         w={1.5}
         h={wallBottom - counterH}
         d={220}

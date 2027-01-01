@@ -1,24 +1,33 @@
 import { useRef, useState, type MutableRefObject } from 'react';
 import { Footprints, Ghost, X } from 'lucide-react';
-import { WALK_PRESETS, type WalkPresetId } from '../../data/floorplan';
+import { WALK_CONFIG, WALK_PRESETS, type WalkPresetId } from '../../data/floorplan';
 import type { WalkInput } from '../scene/FirstPersonController';
 
 interface WalkControlsOverlayProps {
   activePreset: WalkPresetId;
+  walkFov: number;
   passthrough: boolean;
   walkInputRef: MutableRefObject<WalkInput>;
   onSelectPreset: (id: WalkPresetId) => void;
+  onChangeFov: (fov: number) => void;
   onTogglePassthrough: () => void;
   onExitWalk: () => void;
 }
 
 const JOY_RADIUS = 38;
 
+/**
+ * Overlay modalità "Cammina":
+ * - Barra preset + slider FOV (65°–95°, default 82°) ancorata in ALTO sotto l'header
+ *   così su Pixel 10 Pro XL non si sovrappone MAI al joystick virtuale in basso a sinistra.
+ */
 export function WalkControlsOverlay({
   activePreset,
+  walkFov,
   passthrough,
   walkInputRef,
   onSelectPreset,
+  onChangeFov,
   onTogglePassthrough,
   onExitWalk,
 }: WalkControlsOverlayProps) {
@@ -53,7 +62,77 @@ export function WalkControlsOverlay({
 
   return (
     <div className="walk-overlay" aria-label="Controlli modalità cammina">
-      {/* Joystick virtuale touch in basso a sinistra */}
+      {/* Pannello rapido Walk in alto: preset + FOV live + Attraversa + Esci */}
+      <div className="walk-top-panel">
+        <div className="walk-presets-scroll">
+          <div className="walk-presets-row">
+            {WALK_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                id={`btn-walk-${preset.id}`}
+                type="button"
+                className={`walk-chip-btn ${activePreset === preset.id ? 'is-active' : ''}`}
+                onClick={() => onSelectPreset(preset.id)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="walk-tools-row">
+          <div className="walk-fov-control">
+            <Footprints size={12} />
+            <label htmlFor="slider-walk-fov" className="walk-fov-label">
+              FOV
+            </label>
+            <input
+              id="slider-walk-fov"
+              type="range"
+              className="range-input walk-fov-slider"
+              min={WALK_CONFIG.minFov}
+              max={WALK_CONFIG.maxFov}
+              step={1}
+              value={walkFov}
+              onChange={(e) => onChangeFov(Number(e.target.value))}
+            />
+            <button
+              id="btn-walk-fov-reset"
+              type="button"
+              className="walk-fov-val"
+              onClick={() => onChangeFov(WALK_CONFIG.defaultFov)}
+              title="Reimposta FOV 82°"
+            >
+              {walkFov}°
+            </button>
+          </div>
+
+          <div className="walk-action-btns">
+            <button
+              id="btn-walk-passthrough"
+              type="button"
+              className={`walk-chip-btn ${passthrough ? 'is-toggled' : ''}`}
+              onClick={onTogglePassthrough}
+              title="Attraversa muri e arredi"
+            >
+              <Ghost size={14} />
+              <span>Attraversa</span>
+            </button>
+
+            <button
+              id="btn-walk-exit"
+              type="button"
+              className="walk-chip-btn walk-exit-btn"
+              onClick={onExitWalk}
+            >
+              <X size={14} />
+              <span>Esci</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Joystick virtuale touch in basso a sinistra — completamente libero da sovrapposizioni */}
       <div
         id="walk-joystick"
         ref={baseRef}
@@ -88,55 +167,6 @@ export function WalkControlsOverlay({
           style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
         />
         <span className="walk-joystick-hint">Muovi</span>
-      </div>
-
-      {/* Barra rapida preset + Attraversa + Esci */}
-      <div className="walk-bar-wrap">
-        <div className="walk-hint">
-          <Footprints size={12} /> Occhi 165 cm · FOV 70° · Trascina per guardarti intorno (o WASD)
-        </div>
-        <div className="dock-scroll">
-          <div className="dock-bar">
-            <div className="dock-group">
-              {WALK_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  id={`btn-walk-${preset.id}`}
-                  type="button"
-                  className={`dock-btn ${activePreset === preset.id ? 'is-active' : ''}`}
-                  onClick={() => onSelectPreset(preset.id)}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="dock-divider" aria-hidden="true" />
-
-            <div className="dock-group">
-              <button
-                id="btn-walk-passthrough"
-                type="button"
-                className={`dock-btn ${passthrough ? 'is-toggled' : ''}`}
-                onClick={onTogglePassthrough}
-                title="Attraversa muri e arredi"
-              >
-                <Ghost size={15} />
-                <span>Attraversa</span>
-              </button>
-
-              <button
-                id="btn-walk-exit"
-                type="button"
-                className="dock-btn"
-                onClick={onExitWalk}
-              >
-                <X size={15} />
-                <span>Esci</span>
-              </button>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );

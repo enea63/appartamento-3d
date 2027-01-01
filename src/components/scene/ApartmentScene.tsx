@@ -36,6 +36,7 @@ interface ApartmentSceneProps {
   viewMode: ViewMode;
   walkPreset: WalkPresetId;
   walkNonce: number;
+  walkFov: number;
   walkPassthrough: boolean;
   walkInputRef: MutableRefObject<WalkInput>;
   onSelectRoom: (room: RoomId) => void;
@@ -154,6 +155,7 @@ export function ApartmentScene({
   viewMode,
   walkPreset,
   walkNonce,
+  walkFov,
   walkPassthrough,
   walkInputRef,
   onSelectRoom,
@@ -172,21 +174,22 @@ export function ApartmentScene({
         camera={{ fov: 38, near: 0.05, far: 80, position: [4.05, 6.8, 9.2] }}
         gl={{
           antialias: true,
+          powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.04,
+          toneMappingExposure: 1.05,
         }}
       >
         <color attach="background" args={['#f2efe9']} />
         <fog attach="fog" args={['#f2efe9', 26, 52]} />
 
-        {/* Illuminazione studio + fill interni per vista in prima persona */}
-        <hemisphereLight args={['#fffdf9', '#c8c0b4', viewMode === 'walk' ? 1.15 : 0.92]} />
+        {/* Illuminazione studio + rimbalzo luce finestra Nord + fill Walk */}
+        <hemisphereLight args={['#fffdf9', '#c8c0b4', viewMode === 'walk' ? 1.18 : 0.94]} />
         <directionalLight
           position={[8.5, 13.5, 7.5]}
-          intensity={1.38}
+          intensity={1.36}
           color="#fffaf0"
           castShadow
-          shadow-mapSize={[2048, 2048]}
+          shadow-mapSize={[1536, 1536]}
           shadow-camera-left={-7}
           shadow-camera-right={10}
           shadow-camera-top={8}
@@ -195,7 +198,9 @@ export function ApartmentScene({
           shadow-camera-far={30}
           shadow-bias={-0.0004}
         />
-        <directionalLight position={[-6, 7, -5]} intensity={0.45} color="#dce8f5" />
+        <directionalLight position={[-6, 7, -5]} intensity={0.44} color="#dce8f5" />
+        {/* Rimbalzo morbido luce naturale dalla finestra Nord (122 cm) verso lo specchio armadio */}
+        <directionalLight position={[6.3, 2.4, -2.5]} intensity={0.38} color="#edf5ff" />
 
         {viewMode === 'walk' && (
           <>
@@ -206,11 +211,12 @@ export function ApartmentScene({
         )}
 
         <ContactShadows
-          position={[cmToM(405), cmToM(-18.1), cmToM(135)]}
+          position={[cmToM(405), cmToM(-18.1), cmToM(128)]}
           opacity={0.34}
           scale={19}
           blur={2.2}
           far={4}
+          resolution={256}
           color="#3b362e"
         />
 
@@ -221,7 +227,7 @@ export function ApartmentScene({
           doorSwingSeverity={
             analysis.gaps.wardrobeToDoorSwingCm < -10
               ? 'collision'
-              : analysis.gaps.wardrobeToDoorSwingCm < 5
+              : analysis.gaps.wardrobeToDoorSwingCm < 2
                 ? 'warning'
                 : 'ok'
           }
@@ -268,6 +274,8 @@ export function ApartmentScene({
           wardrobeDepthCm={wardrobeDepthCm}
           overrides={overrides}
           analysis={analysis}
+          editMode={editMode && viewMode === 'orbit'}
+          selectedFurnitureId={selectedFurnitureId}
           onSelectRoom={onSelectRoom}
         />
 
@@ -282,6 +290,7 @@ export function ApartmentScene({
             active={true}
             presetId={walkPreset}
             presetNonce={walkNonce}
+            walkFov={walkFov}
             passthrough={walkPassthrough}
             walkInputRef={walkInputRef}
             wardrobeWidthCm={wardrobeWidthCm}

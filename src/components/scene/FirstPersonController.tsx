@@ -21,6 +21,7 @@ interface FirstPersonControllerProps {
   active: boolean;
   presetId: WalkPresetId;
   presetNonce: number;
+  walkFov: number;
   passthrough: boolean;
   walkInputRef: MutableRefObject<WalkInput>;
   wardrobeWidthCm: number;
@@ -38,15 +39,16 @@ function circleIntersectsRect(cx: number, cz: number, r: number, rect: Rect2D): 
 
 /**
  * Controller in prima persona ("Cammina"):
- * - Altezza occhi: 165 cm, FOV: 70°
- * - Drag touch/mouse sul canvas per guardarsi intorno (yaw/pitch smorzati)
- * - Joystick touch virtuale + WASD / Frecce per muoversi
- * - Collisione cerchio-vs-AABB contro tutti i muri (inclusi muri finestra e muro portante) e arredi
+ * - Altezza occhi: 165 cm, FOV regolabile live 65°–95° (default 82°)
+ * - Drag touch/stilo/mouse sul canvas per guardarsi intorno
+ * - Joystick touch virtuale + WASD / Frecce
+ * - Collisione cerchio-vs-AABB contro muri (inclusi muri finestra 30 cm e portante 37×25) e tutti i 14 arredi
  */
 export function FirstPersonController({
   active,
   presetId,
   presetNonce,
+  walkFov,
   passthrough,
   walkInputRef,
   wardrobeWidthCm,
@@ -54,7 +56,7 @@ export function FirstPersonController({
   overrides,
 }: FirstPersonControllerProps) {
   const { camera, gl } = useThree();
-  const posCmRef = useRef<{ x: number; z: number }>({ x: 335, z: 340 });
+  const posCmRef = useRef<{ x: number; z: number }>({ x: 332, z: 352 });
   const yawRef = useRef(0);
   const pitchRef = useRef(-0.04);
   const keysRef = useRef<Record<string, boolean>>({});
@@ -65,36 +67,43 @@ export function FirstPersonController({
     lastY: 0,
   });
 
-  // Posizionamento preset & FOV 70°
+  // Posizionamento sui preset (separato dal FOV così lo slider FOV non teletrasporta l'utente)
   useEffect(() => {
     if (!active) return;
     const preset = WALK_PRESETS.find((p) => p.id === presetId) ?? WALK_PRESETS[0];
-    posCmRef.current = { x: preset.positionCm[0], z: preset.positionCm[1] };
-    yawRef.current = preset.yawRad;
-    pitchRef.current = -0.05;
+    let spawnX = preset.positionCm[0];
+    let spawnZ = preset.positionCm[1];
+    let spawnYaw = preset.yawRad;
 
-    if (camera instanceof THREE.PerspectiveCamera) {
-      camera.fov = WALK_CONFIG.fov;
-      camera.updateProjectionMatrix();
+    // Se l'armadio è ruotato sulla parete Ovest (es. preset Scambio 245), posiziona "Davanti armadio" di fronte agli specchi
+    if (presetId === 'davanti-armadio' && Math.abs(overrides.wardrobe?.rotDeg ?? 0) >= 45) {
+      spawnX = 582;
+      spawnZ = 160;
+      spawnYaw = Math.PI / 2;
     }
+
+    posCmRef.current = { x: spawnX, z: spawnZ };
+    yawRef.current = spawnYaw;
+    pitchRef.current = -0.04;
+
     camera.rotation.order = 'YXZ';
-    camera.position.set(
-      cmToM(posCmRef.current.x),
-      cmToM(WALK_CONFIG.eyeHeightCm),
-      cmToM(posCmRef.current.z)
-    );
+    camera.position.set(cmToM(spawnX), cmToM(WALK_CONFIG.eyeHeightCm), cmToM(spawnZ));
     camera.rotation.set(pitchRef.current, yawRef.current, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, presetId, presetNonce, camera]);
 
-  // Ripristina FOV standard all'uscita
+  // Aggiornamento live del FOV (65°–95°, default 82°) senza spostare la camera
   useEffect(() => {
-    if (!active && camera instanceof THREE.PerspectiveCamera) {
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
+    if (active) {
+      camera.fov = walkFov;
+    } else {
       camera.fov = 38;
-      camera.updateProjectionMatrix();
     }
-  }, [active, camera]);
+    camera.updateProjectionMatrix();
+  }, [active, walkFov, camera]);
 
-  // Look-around tramite drag touch/mouse
+  // Look-around tramite drag touch / stilo / mouse
   useEffect(() => {
     if (!active) return;
     const dom = gl.domElement;
@@ -157,7 +166,6 @@ export function FirstPersonController({
     const inputY = Math.max(-1, Math.min(1, walkInputRef.current.moveY + keyY));
 
     if (Math.abs(inputX) > 0.01 || Math.abs(inputY) > 0.01) {
-      // Direzioni orizzontali rispetto a yaw (0 = guarda -Z)
       const fwdX = -Math.sin(yawRef.current);
       const fwdZ = -Math.cos(yawRef.current);
       const rightX = Math.cos(yawRef.current);
@@ -180,7 +188,6 @@ export function FirstPersonController({
         const collidesAt = (cx: number, cz: number) =>
           obstacles.some((o) => circleIntersectsRect(cx, cz, r, o));
 
-        // Scivolamento separato su X e Z
         if (collidesAt(nextX, posCmRef.current.z)) {
           nextX = posCmRef.current.x;
         }
@@ -188,7 +195,6 @@ export function FirstPersonController({
           nextZ = posCmRef.current.z;
         }
       } else {
-        // Mantiene entro i limiti ampi dell'appartamento anche in modalità Attraversa
         nextX = Math.max(-120, Math.min(920, nextX));
         nextZ = Math.max(-240, Math.min(480, nextZ));
       }

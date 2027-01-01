@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -9,6 +9,7 @@ import {
   getBaseFurnitureRect,
   getTransformedItemRect,
   getWardrobeRect,
+  isFurnitureLocked,
   type ApartmentAnalysis,
   type EditableFurnitureId,
   type FurnitureOverrides,
@@ -44,8 +45,8 @@ const MANGA_COLORS = [
 
 /**
  * Camera 312 × 372 cm (TV e comò ESCLUSI):
- * Tutti gli arredi (armadio, letto + mensoline, lettino/divano, scrivania PC, libreria L)
- * sono selezionabili e riposizionabili in modalità "Modifica mobili".
+ * Tutti gli arredi (armadio, letto + mensoline, lettino/divano, scrivania PC, sedia PC, libreria L)
+ * sono selezionabili, riposizionabili, ruotabili e bloccabili singolarmente.
  */
 export function BedroomFurniture({
   wardrobeWidthCm,
@@ -59,18 +60,23 @@ export function BedroomFurniture({
   onDragMove,
   onDragEnd,
 }: BedroomFurnitureProps) {
-  const { radiator, pcNiche, mangaBookcase, bed, floatingShelves, daybed } = BEDROOM_FURNITURE;
+  const { radiator, pcNiche, pcChair, mangaBookcase, bed, floatingShelves, daybed } = BEDROOM_FURNITURE;
   const wardrobeBase = getWardrobeRect(wardrobeWidthCm, wardrobeDepthCm);
   const wardrobeLive = getTransformedItemRect('wardrobe', wardrobeWidthCm, wardrobeDepthCm, overrides);
   const bedLive = getTransformedItemRect('bed', wardrobeWidthCm, wardrobeDepthCm, overrides);
 
   const pcBase = getBaseFurnitureRect('pcDesk', wardrobeWidthCm, wardrobeDepthCm);
+  const pcChairBase = getBaseFurnitureRect('pcChair', wardrobeWidthCm, wardrobeDepthCm);
   const bookcaseBase = getBaseFurnitureRect('bookcase', wardrobeWidthCm, wardrobeDepthCm);
   const daybedBase = getBaseFurnitureRect('daybed', wardrobeWidthCm, wardrobeDepthCm);
   const bedBase = getBaseFurnitureRect('bed', wardrobeWidthCm, wardrobeDepthCm);
 
   const wardrobeH = WARDROBE_DEFAULTS.heightCm;
   const doorLen = wardrobeWidthCm / 2 + 2;
+  const wardrobeIsOnSouthWall = Math.abs(overrides.wardrobe?.rotDeg ?? 0) < 30;
+
+  const chairCx = pcChair.x + pcChair.w / 2;
+  const chairCz = pcChair.z + pcChair.d / 2;
 
   const alertColor =
     analysis.wardrobeSeverity === 'collision'
@@ -100,7 +106,13 @@ export function BedroomFurniture({
     return e;
   }, [wardrobeBase.w, wardrobeBase.d, wardrobeH]);
 
-  // Linea guida live sul pavimento tra armadio e letto matrimoniale
+  useEffect(() => {
+    return () => {
+      wardrobeEdges.dispose();
+    };
+  }, [wardrobeEdges]);
+
+  // Linea guida live sul pavimento tra armadio e letto matrimoniale (solo quando armadio è su parete Sud)
   const bedGapLine = useMemo(() => {
     const x = cmToM(Math.min(bedLive.x + bedLive.w / 2, wardrobeLive.x + wardrobeLive.w / 2));
     const z1 = cmToM(bedLive.z + bedLive.d);
@@ -113,12 +125,11 @@ export function BedroomFurniture({
     const mat = new THREE.LineBasicMaterial({
       color: analysis.gaps.wardrobeToBedCm < 60 ? '#d98218' : '#1d7a52',
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.88,
     });
     return new THREE.Line(geom, mat);
   }, [bedLive.x, bedLive.w, bedLive.z, bedLive.d, wardrobeLive.x, wardrobeLive.w, wardrobeLive.z, analysis.gaps.wardrobeToBedCm]);
 
-  // Linea guida live tra fianco Ovest armadio e arco porta camera (80 cm)
   const doorGapLine = useMemo(() => {
     const doorSwingEndX = cmToM(458 + OPENINGS.cameraPorta.width);
     const wardrobeStartX = cmToM(wardrobeLive.x);
@@ -132,23 +143,37 @@ export function BedroomFurniture({
       color:
         analysis.gaps.wardrobeToDoorSwingCm < -10
           ? '#c0352b'
-          : analysis.gaps.wardrobeToDoorSwingCm < 5
+          : analysis.gaps.wardrobeToDoorSwingCm < 2
             ? '#d98218'
             : '#1d7a52',
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.92,
     });
     return new THREE.Line(geom, mat);
   }, [wardrobeLive.x, analysis.gaps.wardrobeToDoorSwingCm]);
 
+  useEffect(() => {
+    return () => {
+      bedGapLine.geometry.dispose();
+      (bedGapLine.material as THREE.Material).dispose();
+    };
+  }, [bedGapLine]);
+
+  useEffect(() => {
+    return () => {
+      doorGapLine.geometry.dispose();
+      (doorGapLine.material as THREE.Material).dispose();
+    };
+  }, [doorGapLine]);
+
   return (
     <group>
-      {/* Termosifone leggermente incassato nella nicchia sotto finestra 122 cm */}
+      {/* Termosifone incassato nella nicchia da 8 cm sotto finestra 122 cm */}
       <group>
-        {Array.from({ length: 18 }).map((_, i) => (
+        {Array.from({ length: 17 }).map((_, i) => (
           <BoxCm
             key={i}
-            x={radiator.x + 2 + i * 6.0}
+            x={radiator.x + 2 + i * 6.1}
             y={radiator.bottomCm}
             z={radiator.z}
             w={3.2}
@@ -163,7 +188,7 @@ export function BedroomFurniture({
         <BoxCm x={radiator.x} y={radiator.bottomCm + radiator.h - 8} z={radiator.z + 2} w={radiator.w} h={4} d={6} color="#e5e5e2" />
       </group>
 
-      {/* NICCHIA PC (156 × 60 cm) — modificabile */}
+      {/* NICCHIA PC (156 × 60 cm) — scrivania e doppio monitor 27" */}
       <EditableFurnitureGroup
         id="pcDesk"
         baseRect={pcBase}
@@ -171,28 +196,18 @@ export function BedroomFurniture({
         transform={overrides.pcDesk}
         editMode={editMode}
         isSelected={selectedId === 'pcDesk'}
+        locked={isFurnitureLocked('pcDesk', overrides)}
         severity={analysis.itemSeverities.pcDesk}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
-        <BoxCm
-          x={pcNiche.x}
-          y={pcNiche.deskHeightCm - 3.5}
-          z={pcNiche.z}
-          w={pcNiche.w}
-          h={3.5}
-          d={pcNiche.d}
-          color="#b2895b"
-          roughness={0.46}
-        />
+        <BoxCm x={pcNiche.x} y={pcNiche.deskHeightCm - 3.5} z={pcNiche.z} w={pcNiche.w} h={3.5} d={pcNiche.d} color="#b2895b" roughness={0.46} />
         <BoxCm x={pcNiche.x + 4} y={0} z={pcNiche.z + 4} w={pcNiche.w - 8} h={pcNiche.deskHeightCm - 3.5} d={4} color="#282b30" roughness={0.4} metalness={0.55} />
         <BoxCm x={pcNiche.x + 4} y={0} z={pcNiche.z + pcNiche.d - 8} w={pcNiche.w - 8} h={pcNiche.deskHeightCm - 3.5} d={4} color="#282b30" roughness={0.4} metalness={0.55} />
-
         <BoxCm x={pcNiche.x + 10} y={pcNiche.deskHeightCm} z={pcNiche.z + 4} w={42} h={42} d={21} color="#1e2126" roughness={0.32} metalness={0.45} />
         <BoxCm x={pcNiche.x + 14} y={pcNiche.deskHeightCm + 6} z={pcNiche.z + 24.5} w={34} h={30} d={1} color="#3a4c5e" roughness={0.12} opacity={0.6} transparent />
-
         <BoxCm x={pcNiche.x + 22} y={pcNiche.deskHeightCm} z={pcNiche.z + 40} w={30} h={0.5} d={72} color="#2b2e33" roughness={0.85} castShadow={false} />
         <BoxCm x={pcNiche.x + 31} y={pcNiche.deskHeightCm + 0.5} z={pcNiche.z + 52} w={13} h={1.8} d={36} color="#1a1c20" roughness={0.45} />
         <BoxCm x={pcNiche.x + 33} y={pcNiche.deskHeightCm + 0.5} z={pcNiche.z + 96} w={11} h={2.5} d={6.5} color="#1a1c20" roughness={0.4} />
@@ -202,10 +217,7 @@ export function BedroomFurniture({
           <BoxCm x={pcNiche.x + 6} y={pcNiche.deskHeightCm + 26} z={pcNiche.z + 48} w={2.8} h={2.8} d={28} color="#2c3036" roughness={0.3} metalness={0.7} />
           <BoxCm x={pcNiche.x + 6} y={pcNiche.deskHeightCm + 26} z={pcNiche.z + 76} w={2.8} h={2.8} d={28} color="#2c3036" roughness={0.3} metalness={0.7} />
 
-          <group
-            position={[cmToM(pcNiche.x + 15), cmToM(pcNiche.deskHeightCm + 30), cmToM(pcNiche.z + 46)]}
-            rotation={[0, -0.15, 0]}
-          >
+          <group position={[cmToM(pcNiche.x + 15), cmToM(pcNiche.deskHeightCm + 30), cmToM(pcNiche.z + 46)]} rotation={[0, -0.15, 0]}>
             <mesh castShadow>
               <boxGeometry args={[cmToM(2.4), cmToM(pcNiche.monitorHeightCm), cmToM(pcNiche.monitorWidthCm)]} />
               <meshStandardMaterial color="#181a1f" roughness={0.35} metalness={0.4} />
@@ -216,10 +228,7 @@ export function BedroomFurniture({
             </mesh>
           </group>
 
-          <group
-            position={[cmToM(pcNiche.x + 15), cmToM(pcNiche.deskHeightCm + 30), cmToM(pcNiche.z + 107)]}
-            rotation={[0, 0.15, 0]}
-          >
+          <group position={[cmToM(pcNiche.x + 15), cmToM(pcNiche.deskHeightCm + 30), cmToM(pcNiche.z + 107)]} rotation={[0, 0.15, 0]}>
             <mesh castShadow>
               <boxGeometry args={[cmToM(2.4), cmToM(pcNiche.monitorHeightCm), cmToM(pcNiche.monitorWidthCm)]} />
               <meshStandardMaterial color="#181a1f" roughness={0.35} metalness={0.4} />
@@ -230,10 +239,26 @@ export function BedroomFurniture({
             </mesh>
           </group>
         </group>
+      </EditableFurnitureGroup>
 
-        <group position={[cmToM(pcNiche.chairCenterCm[0]), 0, cmToM(pcNiche.chairCenterCm[2])]}>
+      {/* SEDIE PC ERGONOMICA — arredo separato e indipendente */}
+      <EditableFurnitureGroup
+        id="pcChair"
+        baseRect={pcChairBase}
+        heightCm={pcChair.h}
+        transform={overrides.pcChair}
+        editMode={editMode}
+        isSelected={selectedId === 'pcChair'}
+        locked={isFurnitureLocked('pcChair', overrides)}
+        severity={analysis.itemSeverities.pcChair}
+        onSelect={onSelectItem}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
+        <group position={[cmToM(chairCx), 0, cmToM(chairCz)]}>
           <mesh position={[0, cmToM(5), 0]} castShadow>
-            <cylinderGeometry args={[0.28, 0.3, 0.04, 5]} />
+            <cylinderGeometry args={[0.25, 0.26, 0.04, 5]} />
             <meshStandardMaterial color="#22252a" roughness={0.4} metalness={0.5} />
           </mesh>
           <mesh position={[0, cmToM(25), 0]} castShadow>
@@ -247,7 +272,7 @@ export function BedroomFurniture({
         </group>
       </EditableFurnitureGroup>
 
-      {/* LIBRERIA AD ANGOLO / L PER MANGA — modificabile */}
+      {/* LIBRERIA AD ANGOLO / L PER MANGA */}
       <EditableFurnitureGroup
         id="bookcase"
         baseRect={bookcaseBase}
@@ -255,6 +280,7 @@ export function BedroomFurniture({
         transform={overrides.bookcase}
         editMode={editMode}
         isSelected={selectedId === 'bookcase'}
+        locked={isFurnitureLocked('bookcase', overrides)}
         severity={analysis.itemSeverities.bookcase}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
@@ -304,7 +330,7 @@ export function BedroomFurniture({
         ))}
       </EditableFurnitureGroup>
 
-      {/* LETTINO / DIVANO COMPATTO (190 × 85 cm) — modificabile */}
+      {/* LETTINO / DIVANO COMPATTO (190 × 85 cm) */}
       <EditableFurnitureGroup
         id="daybed"
         baseRect={daybedBase}
@@ -312,6 +338,7 @@ export function BedroomFurniture({
         transform={overrides.daybed}
         editMode={editMode}
         isSelected={selectedId === 'daybed'}
+        locked={isFurnitureLocked('daybed', overrides)}
         severity={analysis.itemSeverities.daybed}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
@@ -336,7 +363,7 @@ export function BedroomFurniture({
         <BoxCm x={daybed.x + 30} y={42} z={daybed.z + 142} w={11} h={20} d={26} color="#b89a78" roughness={0.88} />
       </EditableFurnitureGroup>
 
-      {/* LETTO MATRIMONIALE + 2 MENSOLINE SOSPESE — modificabile */}
+      {/* LETTO MATRIMONIALE + 2 MENSOLINE SOSPESE */}
       <EditableFurnitureGroup
         id="bed"
         baseRect={bedBase}
@@ -344,6 +371,7 @@ export function BedroomFurniture({
         transform={overrides.bed}
         editMode={editMode}
         isSelected={selectedId === 'bed'}
+        locked={isFurnitureLocked('bed', overrides)}
         severity={analysis.itemSeverities.bed}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
@@ -369,7 +397,7 @@ export function BedroomFurniture({
         ))}
       </EditableFurnitureGroup>
 
-      {/* ARMADIO 2 ANTE SCORREVOLI A SPECCHIO — modificabile */}
+      {/* ARMADIO 2 ANTE SCORREVOLI A SPECCHIO */}
       <EditableFurnitureGroup
         id="wardrobe"
         baseRect={wardrobeBase}
@@ -377,76 +405,38 @@ export function BedroomFurniture({
         transform={overrides.wardrobe}
         editMode={editMode}
         isSelected={selectedId === 'wardrobe'}
+        locked={isFurnitureLocked('wardrobe', overrides)}
         severity={analysis.wardrobeSeverity}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
-        <BoxCm
-          x={wardrobeBase.x}
-          y={0}
-          z={wardrobeBase.z + 5}
-          w={wardrobeBase.w}
-          h={wardrobeH}
-          d={wardrobeBase.d - 5}
-          color="#ebe8e2"
-          roughness={0.46}
-        />
+        <BoxCm x={wardrobeBase.x} y={0} z={wardrobeBase.z + 5} w={wardrobeBase.w} h={wardrobeH} d={wardrobeBase.d - 5} color="#ebe8e2" roughness={0.46} />
         <BoxCm x={wardrobeBase.x} y={0} z={wardrobeBase.z} w={wardrobeBase.w} h={5} d={5} color="#9fa5ae" roughness={0.3} metalness={0.7} />
         <BoxCm x={wardrobeBase.x} y={wardrobeH - 5} z={wardrobeBase.z} w={wardrobeBase.w} h={5} d={5} color="#9fa5ae" roughness={0.3} metalness={0.7} />
 
+        {/* Anta posteriore a specchio con riflesso morbido finestra Nord */}
         <group>
-          <BoxCm
-            x={wardrobeBase.x + wardrobeBase.w - doorLen - 1}
-            y={5}
-            z={wardrobeBase.z + 2.8}
-            w={doorLen}
-            h={wardrobeH - 10}
-            d={2}
-            color="#a3a8b0"
-            roughness={0.32}
-            metalness={0.65}
-          />
-          <BoxCm
-            x={wardrobeBase.x + wardrobeBase.w - doorLen + 2}
-            y={8}
-            z={wardrobeBase.z + 2.2}
-            w={doorLen - 6}
-            h={wardrobeH - 16}
-            d={0.5}
-            color="#c7d5de"
-            roughness={0.07}
-            metalness={0.9}
-          />
+          <BoxCm x={wardrobeBase.x + wardrobeBase.w - doorLen - 1} y={5} z={wardrobeBase.z + 2.8} w={doorLen} h={wardrobeH - 10} d={2} color="#a3a8b0" roughness={0.32} metalness={0.68} />
+          <BoxCm x={wardrobeBase.x + wardrobeBase.w - doorLen + 2} y={8} z={wardrobeBase.z + 2.2} w={doorLen - 6} h={wardrobeH - 16} d={0.5} color="#d4e1e8" roughness={0.05} metalness={0.94} />
+          <mesh position={[cmToM(wardrobeBase.x + wardrobeBase.w - doorLen * 0.45), cmToM(wardrobeH * 0.56), cmToM(wardrobeBase.z + 1.95)]} rotation={[0, 0, -0.28]}>
+            <planeGeometry args={[cmToM(doorLen * 0.22), cmToM(wardrobeH - 36)]} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={0.14} side={THREE.DoubleSide} depthWrite={false} />
+          </mesh>
         </group>
 
+        {/* Anta anteriore a specchio con banda luce naturale */}
         <group>
-          <BoxCm
-            x={wardrobeBase.x + 1}
-            y={5}
-            z={wardrobeBase.z + 0.6}
-            w={doorLen}
-            h={wardrobeH - 10}
-            d={1.9}
-            color="#969ca5"
-            roughness={0.32}
-            metalness={0.65}
-          />
-          <BoxCm
-            x={wardrobeBase.x + 4}
-            y={8}
-            z={wardrobeBase.z}
-            w={doorLen - 6}
-            h={wardrobeH - 16}
-            d={0.6}
-            color="#cedae2"
-            roughness={0.06}
-            metalness={0.92}
-          />
+          <BoxCm x={wardrobeBase.x + 1} y={5} z={wardrobeBase.z + 0.6} w={doorLen} h={wardrobeH - 10} d={1.9} color="#969ca5" roughness={0.32} metalness={0.68} />
+          <BoxCm x={wardrobeBase.x + 4} y={8} z={wardrobeBase.z} w={doorLen - 6} h={wardrobeH - 16} d={0.6} color="#dce7ee" roughness={0.04} metalness={0.95} />
+          <mesh position={[cmToM(wardrobeBase.x + doorLen * 0.42), cmToM(wardrobeH * 0.52), cmToM(wardrobeBase.z - 0.15)]} rotation={[0, 0, -0.28]}>
+            <planeGeometry args={[cmToM(doorLen * 0.2), cmToM(wardrobeH - 34)]} />
+            <meshBasicMaterial color="#f8fbff" transparent opacity={0.18} side={THREE.DoubleSide} depthWrite={false} />
+          </mesh>
         </group>
 
-        {showAlertHighlight && !isSelectedHelper(editMode, selectedId, 'wardrobe') && (
+        {showAlertHighlight && !(editMode && selectedId === 'wardrobe') && (
           <group>
             <lineSegments
               geometry={wardrobeEdges}
@@ -479,17 +469,13 @@ export function BedroomFurniture({
         )}
       </EditableFurnitureGroup>
 
-      {/* Linee live di verifica ingombro sul pavimento */}
-      <primitive object={bedGapLine} />
-      <primitive object={doorGapLine} />
+      {/* Linee live guida sul pavimento (solo per configurazione parete Sud) */}
+      {wardrobeIsOnSouthWall && (
+        <>
+          <primitive object={bedGapLine} />
+          <primitive object={doorGapLine} />
+        </>
+      )}
     </group>
   );
-}
-
-function isSelectedHelper(
-  editMode: boolean,
-  selectedId: EditableFurnitureId | null,
-  target: EditableFurnitureId
-) {
-  return editMode && selectedId === target;
 }

@@ -1,11 +1,15 @@
+import { useEffect, useMemo } from 'react';
 import { Html } from '@react-three/drei';
+import * as THREE from 'three';
 import {
   LOAD_BEARING_PILLAR,
   ROOMS,
   WARDROBE_DEFAULTS,
   cmToM,
+  getNearestObstacleMeasurement,
   getTransformedItemRect,
   type ApartmentAnalysis,
+  type EditableFurnitureId,
   type FurnitureOverrides,
   type RoomId,
 } from '../../data/floorplan';
@@ -17,10 +21,98 @@ interface LabelsAndAlertsProps {
   wardrobeDepthCm: number;
   overrides: FurnitureOverrides;
   analysis: ApartmentAnalysis;
+  editMode: boolean;
+  selectedFurnitureId: EditableFurnitureId | null;
   onSelectRoom: (room: RoomId) => void;
 }
 
 const LABEL_Z_RANGE: [number, number] = [10, 0];
+
+/** Linea di quota 3D live tra il mobile selezionato e il muro/ostacolo più vicino */
+function LiveDimensionLine({
+  selectedId,
+  wardrobeWidthCm,
+  wardrobeDepthCm,
+  overrides,
+}: {
+  selectedId: EditableFurnitureId;
+  wardrobeWidthCm: number;
+  wardrobeDepthCm: number;
+  overrides: FurnitureOverrides;
+}) {
+  const measurement = useMemo(
+    () =>
+      getNearestObstacleMeasurement(selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides),
+    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides]
+  );
+
+  const lineObj = useMemo(() => {
+    if (!measurement) return null;
+    const [x1, z1] = measurement.fromCm;
+    const [x2, z2] = measurement.toCm;
+    const y = cmToM(6);
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz) || 1;
+    const px = (-dz / len) * 6;
+    const pz = (dx / len) * 6;
+
+    const pts = [
+      new THREE.Vector3(cmToM(x1), y, cmToM(z1)),
+      new THREE.Vector3(cmToM(x2), y, cmToM(z2)),
+      // tacca 1
+      new THREE.Vector3(cmToM(x1 - px), y, cmToM(z1 - pz)),
+      new THREE.Vector3(cmToM(x1 + px), y, cmToM(z1 + pz)),
+      // tacca 2
+      new THREE.Vector3(cmToM(x2 - px), y, cmToM(z2 - pz)),
+      new THREE.Vector3(cmToM(x2 + px), y, cmToM(z2 + pz)),
+    ];
+    const geom = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({
+      color: measurement.overlap ? '#c0352b' : measurement.gapCm < 15 ? '#d98218' : '#1d5fa7',
+      transparent: true,
+      opacity: 0.96,
+    });
+    return new THREE.LineSegments(geom, mat);
+  }, [measurement]);
+
+  useEffect(() => {
+    return () => {
+      if (lineObj) {
+        lineObj.geometry.dispose();
+        (lineObj.material as THREE.Material).dispose();
+      }
+    };
+  }, [lineObj]);
+
+  if (!measurement || !lineObj) return null;
+
+  const midX = (measurement.fromCm[0] + measurement.toCm[0]) / 2;
+  const midZ = (measurement.fromCm[1] + measurement.toCm[1]) / 2;
+  const shortTarget = measurement.targetLabel.replace(/\s*\([^)]*\)/g, '');
+  const toneClass = measurement.overlap
+    ? 'alert-collision'
+    : measurement.gapCm < 15
+      ? 'alert-warning'
+      : 'live-ok';
+
+  return (
+    <group>
+      <primitive object={lineObj} />
+      <Html
+        position={[cmToM(midX), cmToM(26), cmToM(midZ)]}
+        center
+        zIndexRange={[11, 0]}
+      >
+        <div className={`live-quota-label ${toneClass}`}>
+          {measurement.overlap
+            ? `⚠ ${measurement.gapCm} cm · ${shortTarget}`
+            : `↔ ${measurement.gapCm} cm · ${shortTarget}`}
+        </div>
+      </Html>
+    </group>
+  );
+}
 
 export function LabelsAndAlerts({
   visible,
@@ -29,9 +121,12 @@ export function LabelsAndAlerts({
   wardrobeDepthCm,
   overrides,
   analysis,
+  editMode,
+  selectedFurnitureId,
   onSelectRoom,
 }: LabelsAndAlertsProps) {
-  if (!visible) return null;
+  const showLiveQuota = editMode && selectedFurnitureId !== null;
+  if (!visible && !showLiveQuota) return null;
 
   const wardrobe = getTransformedItemRect('wardrobe', wardrobeWidthCm, wardrobeDepthCm, overrides);
   const washer = getTransformedItemRect('washer', wardrobeWidthCm, wardrobeDepthCm, overrides);
@@ -56,152 +151,166 @@ export function LabelsAndAlerts({
 
   return (
     <group>
-      {showRoomOverviewLabels && (
-        <Html
-          position={[cmToM(ROOMS.balcone.x + ROOMS.balcone.w / 2), cmToM(34), cmToM(-68)]}
-          center
-          zIndexRange={LABEL_Z_RANGE}
-        >
-          <div className="room-label" style={{ pointerEvents: 'none' }}>
-            <div className="room-label-name">Balcone</div>
-            <div className="room-label-dim">lungo e stretto</div>
-          </div>
-        </Html>
+      {/* Linea di quota live sempre visibile in modalità modifica anche con etichette spente */}
+      {showLiveQuota && selectedFurnitureId && (
+        <LiveDimensionLine
+          selectedId={selectedFurnitureId}
+          wardrobeWidthCm={wardrobeWidthCm}
+          wardrobeDepthCm={wardrobeDepthCm}
+          overrides={overrides}
+        />
       )}
 
-      {(showRoomOverviewLabels || showKitchenDetails) && (
-        <Html
-          position={[cmToM(128), cmToM(showKitchenDetails ? 18 : 30), cmToM(showKitchenDetails ? 255 : 215)]}
-          center
-          zIndexRange={LABEL_Z_RANGE}
-        >
-          <div className="room-label" onClick={() => onSelectRoom('cucina')}>
-            <div className="room-label-name">Cucina</div>
-            <div className="room-label-dim">270×292 cm</div>
-          </div>
-        </Html>
-      )}
-
-      {(showRoomOverviewLabels || showBathDetails) && (
-        <Html
-          position={[cmToM(364), cmToM(showBathDetails ? 16 : 30), cmToM(showBathDetails ? 140 : 138)]}
-          center
-          zIndexRange={LABEL_Z_RANGE}
-        >
-          <div className="room-label" onClick={() => onSelectRoom('bagno')}>
-            <div className="room-label-name">Bagno</div>
-            <div className="room-label-dim">168×272 cm</div>
-          </div>
-        </Html>
-      )}
-
-      {(showRoomOverviewLabels || showHallDetails) && (
-        <Html
-          position={[cmToM(364), cmToM(26), cmToM(328)]}
-          center
-          zIndexRange={LABEL_Z_RANGE}
-        >
-          <div className="room-label" onClick={() => onSelectRoom('disimpegno')}>
-            <div className="room-label-name">Disimpegno</div>
-            <div className="room-label-dim">168×90 · libero</div>
-          </div>
-        </Html>
-      )}
-
-      {(showRoomOverviewLabels || showBedroomDetails) && (
-        <Html
-          position={[cmToM(642), cmToM(28), cmToM(showBedroomDetails ? 150 : 62)]}
-          center
-          zIndexRange={LABEL_Z_RANGE}
-        >
-          <div className="room-label" onClick={() => onSelectRoom('camera')}>
-            <div className="room-label-name">Camera</div>
-            <div className="room-label-dim">312×372 cm</div>
-          </div>
-        </Html>
-      )}
-
-      {(showRoomOverviewLabels || showBedroomDetails) && (
-        <Html
-          position={[
-            cmToM(wardrobe.x + wardrobe.w / 2),
-            cmToM(WARDROBE_DEFAULTS.heightCm + 24),
-            cmToM(wardrobe.z + wardrobe.d / 2),
-          ]}
-          center
-          zIndexRange={LABEL_Z_RANGE}
-        >
-          <div className={`fixture-label ${wardrobeAlertClass}`}>
-            Armadio {wardrobeWidthCm} cm
-            {analysis.gaps.wardrobeToDoorSwingCm < -10
-              ? ` · arco ${analysis.gaps.wardrobeToDoorSwingCm} cm`
-              : analysis.wardrobeSeverity === 'warning'
-                ? ` · ${analysis.gaps.wardrobeToDoorSwingCm < 5 ? `porta ${analysis.gaps.wardrobeToDoorSwingCm} cm` : `letto ${analysis.gaps.wardrobeToBedCm} cm`}`
-                : ' · OK'}
-          </div>
-        </Html>
-      )}
-
-      {showKitchenDetails && (
+      {visible && (
         <>
-          <Html position={[cmToM(238), cmToM(168), cmToM(142)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Cucina lineare (1 parete)</div>
-          </Html>
-          <Html position={[cmToM(fridge.x + fridge.w / 2), cmToM(208), cmToM(fridge.z + fridge.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Frigorifero</div>
-          </Html>
-          <Html position={[cmToM(table.x + table.w / 2), cmToM(92), cmToM(table.z + table.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Tavolo libero</div>
-          </Html>
-        </>
-      )}
+          {showRoomOverviewLabels && (
+            <Html
+              position={[cmToM(ROOMS.balcone.x + ROOMS.balcone.w / 2), cmToM(34), cmToM(-78)]}
+              center
+              zIndexRange={LABEL_Z_RANGE}
+            >
+              <div className="room-label" style={{ pointerEvents: 'none' }}>
+                <div className="room-label-name">Balcone</div>
+                <div className="room-label-dim">lungo e stretto</div>
+              </div>
+            </Html>
+          )}
 
-      {showBathDetails && (
-        <>
-          <Html position={[cmToM(washer.x + washer.w / 2), cmToM(108), cmToM(washer.z + washer.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Lavatrice 90° · oblò Est</div>
-          </Html>
-          <Html position={[cmToM(363), cmToM(96), cmToM(6)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Termosifone incassato</div>
-          </Html>
-          <Html position={[cmToM(408), cmToM(120), cmToM(212)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Doccia 120×80</div>
-          </Html>
-          <Html position={[cmToM(422), cmToM(66), cmToM(100)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Respiro {analysis.gaps.bidetToShowerCm} cm</div>
-          </Html>
-        </>
-      )}
+          {(showRoomOverviewLabels || showKitchenDetails) && (
+            <Html
+              position={[cmToM(128), cmToM(showKitchenDetails ? 18 : 30), cmToM(showKitchenDetails ? 255 : 215)]}
+              center
+              zIndexRange={LABEL_Z_RANGE}
+            >
+              <div className="room-label" onClick={() => onSelectRoom('cucina')}>
+                <div className="room-label-name">Cucina</div>
+                <div className="room-label-dim">270×292 cm</div>
+              </div>
+            </Html>
+          )}
 
-      {showBedroomDetails && (
-        <>
-          <Html position={[cmToM(pcDesk.x + pcDesk.w / 2), cmToM(135), cmToM(pcDesk.z + pcDesk.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Nicchia PC 156×60 · 2×27"</div>
-          </Html>
-          <Html position={[cmToM(bookcase.x + bookcase.w / 2), cmToM(232), cmToM(bookcase.z + 28)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Libreria ad angolo</div>
-          </Html>
-          <Html position={[cmToM(daybed.x + daybed.w / 2), cmToM(95), cmToM(daybed.z + daybed.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Lettino/Divano 190×85</div>
-          </Html>
-          <Html
-            position={[
-              cmToM(LOAD_BEARING_PILLAR.x + LOAD_BEARING_PILLAR.w / 2),
-              cmToM(130),
-              cmToM(LOAD_BEARING_PILLAR.z + 12),
-            ]}
-            center
-            zIndexRange={LABEL_Z_RANGE}
-          >
-            <div className="fixture-label">Portante 37×25</div>
-          </Html>
-        </>
-      )}
+          {(showRoomOverviewLabels || showBathDetails) && (
+            <Html
+              position={[cmToM(364), cmToM(showBathDetails ? 16 : 30), cmToM(showBathDetails ? 140 : 138)]}
+              center
+              zIndexRange={LABEL_Z_RANGE}
+            >
+              <div className="room-label" onClick={() => onSelectRoom('bagno')}>
+                <div className="room-label-name">Bagno</div>
+                <div className="room-label-dim">168×272 cm</div>
+              </div>
+            </Html>
+          )}
 
-      {showHallDetails && (
-        <Html position={[cmToM(330), cmToM(108), cmToM(378)]} center zIndexRange={LABEL_Z_RANGE}>
-          <div className="fixture-label">Ingresso 80 cm</div>
-        </Html>
+          {(showRoomOverviewLabels || showHallDetails) && (
+            <Html
+              position={[cmToM(364), cmToM(26), cmToM(328)]}
+              center
+              zIndexRange={LABEL_Z_RANGE}
+            >
+              <div className="room-label" onClick={() => onSelectRoom('disimpegno')}>
+                <div className="room-label-name">Disimpegno</div>
+                <div className="room-label-dim">168×90 · libero</div>
+              </div>
+            </Html>
+          )}
+
+          {(showRoomOverviewLabels || showBedroomDetails) && (
+            <Html
+              position={[cmToM(642), cmToM(28), cmToM(showBedroomDetails ? 150 : 62)]}
+              center
+              zIndexRange={LABEL_Z_RANGE}
+            >
+              <div className="room-label" onClick={() => onSelectRoom('camera')}>
+                <div className="room-label-name">Camera</div>
+                <div className="room-label-dim">312×372 cm</div>
+              </div>
+            </Html>
+          )}
+
+          {(showRoomOverviewLabels || showBedroomDetails) && (
+            <Html
+              position={[
+                cmToM(wardrobe.x + wardrobe.w / 2),
+                cmToM(WARDROBE_DEFAULTS.heightCm + 24),
+                cmToM(wardrobe.z + wardrobe.d / 2),
+              ]}
+              center
+              zIndexRange={LABEL_Z_RANGE}
+            >
+              <div className={`fixture-label ${wardrobeAlertClass}`}>
+                Armadio {wardrobeWidthCm} cm
+                {analysis.gaps.wardrobeToDoorSwingCm < -10
+                  ? ` · arco ${analysis.gaps.wardrobeToDoorSwingCm} cm`
+                  : analysis.wardrobeSeverity === 'warning'
+                    ? ` · ${analysis.gaps.wardrobeToDoorSwingCm < 2 ? `porta ${analysis.gaps.wardrobeToDoorSwingCm} cm` : `letto ${analysis.gaps.wardrobeToBedCm} cm`}`
+                    : ' · OK'}
+              </div>
+            </Html>
+          )}
+
+          {showKitchenDetails && (
+            <>
+              <Html position={[cmToM(238), cmToM(168), cmToM(142)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Cucina lineare (1 parete)</div>
+              </Html>
+              <Html position={[cmToM(fridge.x + fridge.w / 2), cmToM(208), cmToM(fridge.z + fridge.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Frigorifero</div>
+              </Html>
+              <Html position={[cmToM(table.x + table.w / 2), cmToM(92), cmToM(table.z + table.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Tavolo libero</div>
+              </Html>
+            </>
+          )}
+
+          {showBathDetails && (
+            <>
+              <Html position={[cmToM(washer.x + washer.w / 2), cmToM(108), cmToM(washer.z + washer.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Lavatrice 90° · oblò Est</div>
+              </Html>
+              <Html position={[cmToM(367), cmToM(96), cmToM(6)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Termosifone 1.5 cm</div>
+              </Html>
+              <Html position={[cmToM(408), cmToM(120), cmToM(212)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Doccia 120×80</div>
+              </Html>
+              <Html position={[cmToM(422), cmToM(66), cmToM(134)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Respiro {analysis.gaps.bidetToShowerCm} cm</div>
+              </Html>
+            </>
+          )}
+
+          {showBedroomDetails && (
+            <>
+              <Html position={[cmToM(pcDesk.x + pcDesk.w / 2), cmToM(135), cmToM(pcDesk.z + pcDesk.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Nicchia PC 156×60 · 2×27"</div>
+              </Html>
+              <Html position={[cmToM(bookcase.x + bookcase.w / 2), cmToM(232), cmToM(bookcase.z + 28)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Libreria ad angolo</div>
+              </Html>
+              <Html position={[cmToM(daybed.x + daybed.w / 2), cmToM(95), cmToM(daybed.z + daybed.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
+                <div className="fixture-label">Lettino/Divano 190×85</div>
+              </Html>
+              <Html
+                position={[
+                  cmToM(LOAD_BEARING_PILLAR.x + LOAD_BEARING_PILLAR.w / 2),
+                  cmToM(130),
+                  cmToM(LOAD_BEARING_PILLAR.z + 12),
+                ]}
+                center
+                zIndexRange={LABEL_Z_RANGE}
+              >
+                <div className="fixture-label">Portante 37×25</div>
+              </Html>
+            </>
+          )}
+
+          {showHallDetails && (
+            <Html position={[cmToM(330), cmToM(108), cmToM(378)]} center zIndexRange={LABEL_Z_RANGE}>
+              <div className="fixture-label">Ingresso 80 cm</div>
+            </Html>
+          )}
+        </>
       )}
     </group>
   );

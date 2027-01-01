@@ -16,6 +16,7 @@ interface StructureProps {
   wallMode: WallMode;
   activeRoom: RoomId;
   doorSwingSeverity: CheckSeverity;
+  disableRoomClick?: boolean;
   onSelectRoom: (room: RoomId) => void;
 }
 
@@ -214,7 +215,13 @@ function WindowUnit({
   );
 }
 
-export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoom }: StructureProps) {
+export function Structure({
+  wallMode,
+  activeRoom,
+  doorSwingSeverity,
+  disableRoomClick = false,
+  onSelectRoom,
+}: StructureProps) {
   const woodFloorTex = useMemo(() => createWoodTexture('#cfa97f'), []);
   const kitchenWoodTex = useMemo(() => createWoodTexture('#d1b088'), []);
   const bathTex = useMemo(() => createTileTexture('#dce0de', '#c2c7c5', 4), []);
@@ -236,7 +243,13 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
   const showFullLintels = wallMode === 'full';
 
   const makeFloorHighlight = (id: RoomId, base: string) =>
-    activeRoom === id ? '#ffffff' : base;
+    activeRoom === id && !disableRoomClick ? '#ffffff' : base;
+
+  const handleRoomClick = (room: RoomId) => (e: { stopPropagation: () => void }) => {
+    if (disableRoomClick) return;
+    e.stopPropagation();
+    onSelectRoom(room);
+  };
 
   const cameraDoorArcColor =
     doorSwingSeverity === 'collision'
@@ -277,12 +290,10 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
       <BoxCm x={balcone.x} y={0} z={balcone.z} w={8} h={10} d={balcone.d} color="#c3bbb0" roughness={0.82} />
       {/* Ringhiera in ferro/legno caldo come nel riferimento 3D */}
       <group>
-        {/* Corrimano Nord e Ovest */}
         <BoxCm x={balcone.x + 2} y={99} z={balcone.z + 1} w={balcone.w - 4} h={5} d={6} color="#8a5e3c" roughness={0.45} metalness={0.18} />
         <BoxCm x={balcone.x + 2} y={12} z={balcone.z + 2} w={balcone.w - 4} h={3} d={4} color="#8a5e3c" roughness={0.45} />
         <BoxCm x={balcone.x + 1} y={99} z={balcone.z + 1} w={6} h={5} d={balcone.d - 1} color="#8a5e3c" roughness={0.45} metalness={0.18} />
         <BoxCm x={balcone.x + 2} y={12} z={balcone.z + 2} w={4} h={3} d={balcone.d - 2} color="#8a5e3c" roughness={0.45} />
-        {/* Montanti verticali Nord */}
         {Array.from({ length: 28 }).map((_, i) => (
           <BoxCm
             key={`rn-${i}`}
@@ -296,7 +307,6 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
             roughness={0.5}
           />
         ))}
-        {/* Montanti verticali Ovest */}
         {Array.from({ length: 6 }).map((_, i) => (
           <BoxCm
             key={`rw-${i}`}
@@ -313,19 +323,15 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
       </group>
 
       {/* ================================================================= */}
-      {/* PAVIMENTI DELLE STANZE (cliccabili per mettere a fuoco la stanza)  */}
+      {/* PAVIMENTI DELLE STANZE (cliccabili in modalità orbita)            */}
       {/* ================================================================= */}
 
-      {/* Cucina (270 × 292 + rientranza sinistra 43/12/18/80) */}
       {[cucina.northWing, cucina.main, cucina.lowerStretch].map((r, i) => (
         <mesh
           key={`cucina-f-${i}`}
           position={[cmToM(r.x + r.w / 2), cmToM(0.8), cmToM(r.z + r.d / 2)]}
           receiveShadow
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelectRoom('cucina');
-          }}
+          onClick={handleRoomClick('cucina')}
         >
           <boxGeometry args={[cmToM(r.w), cmToM(1.6), cmToM(r.d)]} />
           <meshStandardMaterial
@@ -335,20 +341,15 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
           />
         </mesh>
       ))}
-      {/* Soglia passaggio Cucina <-> Disimpegno */}
       <mesh position={[cmToM(275), cmToM(0.8), cmToM(322.5)]} receiveShadow>
         <boxGeometry args={[cmToM(10), cmToM(1.6), cmToM(81)]} />
         <meshStandardMaterial map={kitchenWoodTex} color="#efe7da" roughness={0.58} />
       </mesh>
 
-      {/* Bagno (168 × 272 cm) */}
       <mesh
         position={[cmToM(bagno.rect.x + bagno.rect.w / 2), cmToM(0.8), cmToM(bagno.rect.z + bagno.rect.d / 2)]}
         receiveShadow
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelectRoom('bagno');
-        }}
+        onClick={handleRoomClick('bagno')}
       >
         <boxGeometry args={[cmToM(bagno.rect.w), cmToM(1.6), cmToM(bagno.rect.d)]} />
         <meshStandardMaterial
@@ -358,14 +359,10 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
         />
       </mesh>
 
-      {/* Disimpegno (168 × 90 cm — COMPLETAMENTE LIBERO) */}
       <mesh
         position={[cmToM(disimpegno.rect.x + disimpegno.rect.w / 2), cmToM(0.8), cmToM(disimpegno.rect.z + disimpegno.rect.d / 2)]}
         receiveShadow
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelectRoom('disimpegno');
-        }}
+        onClick={handleRoomClick('disimpegno')}
       >
         <boxGeometry args={[cmToM(disimpegno.rect.w), cmToM(1.6), cmToM(disimpegno.rect.d)]} />
         <meshStandardMaterial
@@ -375,16 +372,12 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
         />
       </mesh>
 
-      {/* Camera (312 × 372 cm + proiezione Nord 296 × 123 cm + nicchia PC 156 × 60 cm) */}
       {[camera.northAlcove, camera.midBand, camera.mainRect].map((r, i) => (
         <mesh
           key={`cam-f-${i}`}
           position={[cmToM(r.x + r.w / 2), cmToM(0.8), cmToM(r.z + r.d / 2)]}
           receiveShadow
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelectRoom('camera');
-          }}
+          onClick={handleRoomClick('camera')}
         >
           <boxGeometry args={[cmToM(r.w), cmToM(1.6), cmToM(r.d)]} />
           <meshStandardMaterial
@@ -394,7 +387,6 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
           />
         </mesh>
       ))}
-      {/* Soglia porta Camera */}
       <mesh position={[cmToM(453), cmToM(0.8), cmToM(323)]} receiveShadow>
         <boxGeometry args={[cmToM(10), cmToM(1.6), cmToM(80)]} />
         <meshStandardMaterial map={woodFloorTex} color="#efe5d8" roughness={0.56} />
@@ -404,12 +396,20 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
       {/* MURI PERIMETRALI (spessore 20 cm, geometria fedele a 107392_3.jpg) */}
       {/* ================================================================= */}
 
-      {/* Parete NORD Cucina + Bagno (z = -20..0) */}
+      {/* Parete NORD Cucina (40/75/130) + Bagno (46/75/47 con nicchia sottofinestra 7 cm) */}
       <BoxCm x={5} z={-extT} w={60} h={wallH} d={extT} color={wallColor} roughness={0.9} />
-      <BoxCm x={140} z={-extT} w={206} h={wallH} d={extT} color={wallColor} roughness={0.9} />
-      {/* Sotto-finestra Bagno (sill 105) */}
-      <BoxCm x={346} z={-extT} w={75} h={Math.min(OPENINGS.bagnoFinestra.sill, wallH)} d={extT} color={wallColor} roughness={0.9} />
-      <BoxCm x={421} z={-extT} w={97} h={wallH} d={extT} color={wallColor} roughness={0.9} />
+      <BoxCm x={140} z={-extT} w={186} h={wallH} d={extT} color={wallColor} roughness={0.9} />
+      {/* Sotto-finestra Bagno con nicchia incasso termosifone (retro 13 cm, nicchia interna 7 cm) */}
+      <BoxCm x={326} z={-extT} w={75} h={Math.min(OPENINGS.bagnoFinestra.sill, wallH)} d={13} color={wallColor} roughness={0.9} />
+      {/* Spallette laterali interne nicchia Bagno */}
+      <BoxCm x={326} z={-7} w={2} h={Math.min(98, wallH)} d={7} color={wallColor} roughness={0.9} />
+      <BoxCm x={399} z={-7} w={2} h={Math.min(98, wallH)} d={7} color={wallColor} roughness={0.9} />
+      {/* Davanzale interno Bagno */}
+      {wallH >= 99 && (
+        <BoxCm x={325} y={99} z={-7} w={77} h={3} d={9} color="#e0ddd5" roughness={0.5} />
+      )}
+      {/* Spalla Est finestra Bagno (47 cm) + setto fino alla nicchia PC */}
+      <BoxCm x={401} z={-extT} w={117} h={wallH} d={extT} color={wallColor} roughness={0.9} />
 
       {/* Rientranza sinistra Cucina: 12 cm verticali NW + 43 cm orizzontali + ala Ovest + 18 cm SW + 80 cm tratto basso */}
       <BoxCm x={5} z={0} w={extT} h={wallH} d={12} color={wallColor} roughness={0.9} />
@@ -418,19 +418,20 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
       <BoxCm x={-18} z={292} w={18} h={wallH} d={extT} color={wallColor} roughness={0.9} />
       <BoxCm x={-extT} z={312} w={extT} h={wallH} d={80} color={wallColor} roughness={0.9} />
 
-      {/* Proiezione NORD Camera (parete Nord 296 cm, nicchia PC 156×60 cm, lato Est 123 cm, scalino Est 9 cm) */}
-      {/* Parete Ovest nicchia PC (lunghezza interna 156 cm: z = -123 .. 33) */}
+      {/* Proiezione NORD Camera (parete Nord 296 cm: 77/122/97, nicchia PC 156×60 cm, lato Est 123 / 9 cm) */}
       <BoxCm x={498} z={-143} w={extT} h={wallH} d={176} color={wallColor} roughness={0.9} />
-      {/* Scalino Sud nicchia PC (profondità interna 60 cm: x = 458 .. 518) */}
       <BoxCm x={448} z={13} w={70} h={wallH} d={extT} color={wallColor} roughness={0.9} />
-      {/* Parete Nord Camera (296 cm, finestra 122 cm a x = 595..717) */}
       <BoxCm x={498} z={-143} w={97} h={wallH} d={extT} color={wallColor} roughness={0.9} />
-      <BoxCm x={595} z={-143} w={122} h={Math.min(OPENINGS.cameraFinestra.sill, wallH)} d={extT} color={wallColor} roughness={0.9} />
+      {/* Sotto-finestra Camera con nicchia incasso parziale termosifone (retro 15 cm, nicchia interna 5 cm) */}
+      <BoxCm x={595} z={-143} w={122} h={Math.min(OPENINGS.cameraFinestra.sill, wallH)} d={15} color={wallColor} roughness={0.9} />
+      <BoxCm x={595} z={-128} w={3} h={Math.min(92, wallH)} d={5} color={wallColor} roughness={0.9} />
+      <BoxCm x={714} z={-128} w={3} h={Math.min(92, wallH)} d={5} color={wallColor} roughness={0.9} />
+      {wallH >= 92.5 && (
+        <BoxCm x={593} y={92.5} z={-128} w={126} h={3} d={7.5} color="#e0ddd5" roughness={0.5} />
+      )}
       <BoxCm x={717} z={-143} w={117} h={wallH} d={extT} color={wallColor} roughness={0.9} />
-      {/* Parete Est proiezione Nord (123 cm) + scalino Est 9 cm */}
       <BoxCm x={814} z={-123} w={extT} h={wallH} d={123} color={wallColor} roughness={0.9} />
       <BoxCm x={814} z={-20} w={29} h={wallH} d={extT} color={wallColor} roughness={0.9} />
-      {/* Parete Est principale Camera (372 cm) */}
       <BoxCm x={823} z={0} w={extT} h={wallH} d={392} color={wallColor} roughness={0.9} />
 
       {/* Parete SUD continua (Cucina + Disimpegno con ingresso 80 cm + Camera) */}
@@ -441,7 +442,7 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
       {showFullLintels && (
         <>
           <BoxCm x={65} y={OPENINGS.cucinaPortafinestra.height} z={-extT} w={75} h={wallH - OPENINGS.cucinaPortafinestra.height} d={extT} color={wallColor} roughness={0.9} />
-          <BoxCm x={346} y={OPENINGS.bagnoFinestra.sill + OPENINGS.bagnoFinestra.height} z={-extT} w={75} h={wallH - (OPENINGS.bagnoFinestra.sill + OPENINGS.bagnoFinestra.height)} d={extT} color={wallColor} roughness={0.9} />
+          <BoxCm x={326} y={OPENINGS.bagnoFinestra.sill + OPENINGS.bagnoFinestra.height} z={-extT} w={75} h={wallH - (OPENINGS.bagnoFinestra.sill + OPENINGS.bagnoFinestra.height)} d={extT} color={wallColor} roughness={0.9} />
           <BoxCm x={595} y={OPENINGS.cameraFinestra.sill + OPENINGS.cameraFinestra.height} z={-143} w={122} h={wallH - (OPENINGS.cameraFinestra.sill + OPENINGS.cameraFinestra.height)} d={extT} color={wallColor} roughness={0.9} />
           <BoxCm x={290} y={OPENINGS.ingressoPorta.height} z={372} w={80} h={wallH - OPENINGS.ingressoPorta.height} d={extT} color={wallColor} roughness={0.9} />
         </>
@@ -451,7 +452,7 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
       {showOpenings && (
         <>
           <WindowUnit x={65} z={-extT} width={75} sill={0} height={220} wallThickness={extT} wallH={wallH} frameColor="#dcd9d2" />
-          <WindowUnit x={346} z={-extT} width={75} sill={105} height={125} wallThickness={extT} wallH={wallH} frameColor="#e6e4df" />
+          <WindowUnit x={326} z={-extT} width={75} sill={102} height={128} wallThickness={extT} wallH={wallH} frameColor="#e6e4df" />
           <WindowUnit x={595} z={-143} width={122} sill={95} height={140} wallThickness={extT} wallH={wallH} frameColor="#e6e4df" />
         </>
       )}
@@ -524,8 +525,8 @@ export function Structure({ wallMode, activeRoom, doorSwingSeverity, onSelectRoo
       {wallMode === 'cutaway' && (
         <group>
           <BoxCm x={5} y={wallH} z={-extT} w={60} h={1.8} d={extT} color={wallTopColor} castShadow={false} />
-          <BoxCm x={140} y={wallH} z={-extT} w={206} h={1.8} d={extT} color={wallTopColor} castShadow={false} />
-          <BoxCm x={421} y={wallH} z={-extT} w={97} h={1.8} d={extT} color={wallTopColor} castShadow={false} />
+          <BoxCm x={140} y={wallH} z={-extT} w={186} h={1.8} d={extT} color={wallTopColor} castShadow={false} />
+          <BoxCm x={401} y={wallH} z={-extT} w={117} h={1.8} d={extT} color={wallTopColor} castShadow={false} />
           <BoxCm x={5} y={wallH} z={0} w={extT} h={1.8} d={12} color={wallTopColor} castShadow={false} />
           <BoxCm x={-38} y={wallH} z={-8} w={63} h={1.8} d={extT} color={wallTopColor} castShadow={false} />
           <BoxCm x={-38} y={wallH} z={12} w={extT} h={1.8} d={300} color={wallTopColor} castShadow={false} />

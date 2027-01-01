@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
@@ -7,7 +7,11 @@ import {
   CAMERA_PRESETS,
   cmToM,
   type ApartmentAnalysis,
+  type EditableFurnitureId,
+  type FurnitureOverrides,
   type RoomId,
+  type ViewMode,
+  type WalkPresetId,
   type WallMode,
 } from '../../data/floorplan';
 import { Structure } from './Structure';
@@ -15,6 +19,7 @@ import { KitchenFurniture } from './KitchenFurniture';
 import { BathroomFurniture } from './BathroomFurniture';
 import { BedroomFurniture } from './BedroomFurniture';
 import { LabelsAndAlerts } from './LabelsAndAlerts';
+import { FirstPersonController, type WalkInput } from './FirstPersonController';
 
 interface ApartmentSceneProps {
   activeRoom: RoomId;
@@ -24,15 +29,30 @@ interface ApartmentSceneProps {
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   analysis: ApartmentAnalysis;
+  editMode: boolean;
+  selectedFurnitureId: EditableFurnitureId | null;
+  overrides: FurnitureOverrides;
+  isDraggingFurniture: boolean;
+  viewMode: ViewMode;
+  walkPreset: WalkPresetId;
+  walkNonce: number;
+  walkPassthrough: boolean;
+  walkInputRef: MutableRefObject<WalkInput>;
   onSelectRoom: (room: RoomId) => void;
+  onSelectFurniture: (id: EditableFurnitureId) => void;
+  onDragStart: (id: EditableFurnitureId) => void;
+  onDragMove: (id: EditableFurnitureId, dxCm: number, dzCm: number) => void;
+  onDragEnd: () => void;
 }
 
 function CameraRig({
   activeRoom,
   transitionNonce,
+  orbitEnabled,
 }: {
   activeRoom: RoomId;
   transitionNonce: number;
+  orbitEnabled: boolean;
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const { camera, size } = useThree();
@@ -53,10 +73,10 @@ function CameraRig({
       cmToM(preset.positionCm[2])
     );
 
-    // Su schermi verticali (mobile portrait), allontana automaticamente la camera per inquadrare tutto
     const aspect = size.width / Math.max(1, size.height);
     if (aspect < 1.0) {
-      const distanceScale = activeRoom === 'full' ? Math.min(2.2, 1.18 / aspect) : Math.min(1.65, 1.02 / aspect);
+      const distanceScale =
+        activeRoom === 'full' ? Math.min(2.2, 1.18 / aspect) : Math.min(1.65, 1.02 / aspect);
       const offset = basePos.clone().sub(baseTarget).multiplyScalar(distanceScale);
       basePos.copy(baseTarget).add(offset);
     }
@@ -65,7 +85,6 @@ function CameraRig({
     desiredTargetRef.current.copy(baseTarget);
 
     if (transitionNonce === 0) {
-      // Prima apertura: posiziona subito senza scatti
       camera.position.copy(desiredPosRef.current);
       if (controlsRef.current) {
         controlsRef.current.target.copy(desiredTargetRef.current);
@@ -78,7 +97,7 @@ function CameraRig({
   }, [activeRoom, transitionNonce, camera, size.width, size.height]);
 
   useFrame((_, delta) => {
-    if (!isTransitioningRef.current || !controlsRef.current) return;
+    if (!isTransitioningRef.current || !controlsRef.current || !orbitEnabled) return;
     const t = 1 - Math.exp(-5.5 * Math.min(delta, 0.05));
     camera.position.lerp(desiredPosRef.current, t);
     controlsRef.current.target.lerp(desiredTargetRef.current, t);
@@ -99,6 +118,7 @@ function CameraRig({
     <OrbitControls
       ref={controlsRef}
       makeDefault
+      enabled={orbitEnabled}
       enableDamping
       dampingFactor={0.08}
       rotateSpeed={0.8}
@@ -127,25 +147,40 @@ export function ApartmentScene({
   wardrobeWidthCm,
   wardrobeDepthCm,
   analysis,
+  editMode,
+  selectedFurnitureId,
+  overrides,
+  isDraggingFurniture,
+  viewMode,
+  walkPreset,
+  walkNonce,
+  walkPassthrough,
+  walkInputRef,
   onSelectRoom,
+  onSelectFurniture,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
 }: ApartmentSceneProps) {
+  const effectiveWallMode: WallMode = viewMode === 'walk' ? 'full' : wallMode;
+
   return (
     <div className="canvas-layer">
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ fov: 38, near: 0.1, far: 80, position: [4.05, 6.8, 9.2] }}
+        camera={{ fov: 38, near: 0.05, far: 80, position: [4.05, 6.8, 9.2] }}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.02,
+          toneMappingExposure: 1.04,
         }}
       >
         <color attach="background" args={['#f2efe9']} />
         <fog attach="fog" args={['#f2efe9', 26, 52]} />
 
-        {/* Illuminazione studio architettonico (nessun asset esterno richiesto) */}
-        <hemisphereLight args={['#fffdf9', '#c8c0b4', 0.92]} />
+        {/* Illuminazione studio + fill interni per vista in prima persona */}
+        <hemisphereLight args={['#fffdf9', '#c8c0b4', viewMode === 'walk' ? 1.15 : 0.92]} />
         <directionalLight
           position={[8.5, 13.5, 7.5]}
           intensity={1.38}
@@ -162,7 +197,14 @@ export function ApartmentScene({
         />
         <directionalLight position={[-6, 7, -5]} intensity={0.45} color="#dce8f5" />
 
-        {/* Piano di base studio con ombra morbida */}
+        {viewMode === 'walk' && (
+          <>
+            <pointLight position={[1.3, 2.35, 1.5]} intensity={0.9} distance={7} color="#fff6e6" />
+            <pointLight position={[3.6, 2.35, 1.3]} intensity={0.9} distance={6} color="#f5f8fc" />
+            <pointLight position={[6.5, 2.35, 1.5]} intensity={1.0} distance={8} color="#fff6e8" />
+          </>
+        )}
+
         <ContactShadows
           position={[cmToM(405), cmToM(-18.1), cmToM(135)]}
           opacity={0.34}
@@ -172,10 +214,10 @@ export function ApartmentScene({
           color="#3b362e"
         />
 
-        {/* Struttura architettonica e vani */}
         <Structure
-          wallMode={wallMode}
+          wallMode={effectiveWallMode}
           activeRoom={activeRoom}
+          disableRoomClick={editMode || viewMode === 'walk'}
           doorSwingSeverity={
             analysis.gaps.wardrobeToDoorSwingCm < -10
               ? 'collision'
@@ -186,26 +228,67 @@ export function ApartmentScene({
           onSelectRoom={onSelectRoom}
         />
 
-        {/* Arredi */}
-        <KitchenFurniture />
-        <BathroomFurniture />
+        <KitchenFurniture
+          editMode={editMode && viewMode === 'orbit'}
+          selectedId={selectedFurnitureId}
+          overrides={overrides}
+          itemSeverities={analysis.itemSeverities}
+          onSelectItem={onSelectFurniture}
+          onDragStart={onDragStart}
+          onDragMove={onDragMove}
+          onDragEnd={onDragEnd}
+        />
+        <BathroomFurniture
+          editMode={editMode && viewMode === 'orbit'}
+          selectedId={selectedFurnitureId}
+          overrides={overrides}
+          itemSeverities={analysis.itemSeverities}
+          onSelectItem={onSelectFurniture}
+          onDragStart={onDragStart}
+          onDragMove={onDragMove}
+          onDragEnd={onDragEnd}
+        />
         <BedroomFurniture
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
           analysis={analysis}
+          editMode={editMode && viewMode === 'orbit'}
+          selectedId={selectedFurnitureId}
+          overrides={overrides}
+          onSelectItem={onSelectFurniture}
+          onDragStart={onDragStart}
+          onDragMove={onDragMove}
+          onDragEnd={onDragEnd}
         />
 
-        {/* Etichette e avvisi 3D */}
         <LabelsAndAlerts
-          visible={showLabels}
+          visible={showLabels && viewMode === 'orbit'}
           activeRoom={activeRoom}
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
+          overrides={overrides}
           analysis={analysis}
           onSelectRoom={onSelectRoom}
         />
 
-        <CameraRig activeRoom={activeRoom} transitionNonce={transitionNonce} />
+        {viewMode === 'orbit' ? (
+          <CameraRig
+            activeRoom={activeRoom}
+            transitionNonce={transitionNonce}
+            orbitEnabled={!isDraggingFurniture}
+          />
+        ) : (
+          <FirstPersonController
+            active={true}
+            presetId={walkPreset}
+            presetNonce={walkNonce}
+            passthrough={walkPassthrough}
+            walkInputRef={walkInputRef}
+            wardrobeWidthCm={wardrobeWidthCm}
+            wardrobeDepthCm={wardrobeDepthCm}
+            overrides={overrides}
+          />
+        )}
       </Canvas>
     </div>
   );

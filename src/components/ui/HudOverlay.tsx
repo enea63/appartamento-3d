@@ -1,9 +1,12 @@
+import type { MutableRefObject } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Eye,
   EyeOff,
+  Footprints,
   Layers,
+  Move,
   RotateCcw,
   Ruler,
   Tag,
@@ -15,9 +18,16 @@ import {
   WARDROBE_DEFAULTS,
   type ApartmentAnalysis,
   type CheckSeverity,
+  type EditableFurnitureId,
+  type FurnitureOverrides,
   type RoomId,
+  type ViewMode,
+  type WalkPresetId,
   type WallMode,
 } from '../../data/floorplan';
+import type { WalkInput } from '../scene/FirstPersonController';
+import { FurnitureEditPanel } from './FurnitureEditPanel';
+import { WalkControlsOverlay } from './WalkControlsOverlay';
 
 interface HudOverlayProps {
   activeRoom: RoomId;
@@ -27,6 +37,15 @@ interface HudOverlayProps {
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   analysis: ApartmentAnalysis;
+  editMode: boolean;
+  selectedFurnitureId: EditableFurnitureId | null;
+  overrides: FurnitureOverrides;
+  isModified: boolean;
+  canUndo: boolean;
+  viewMode: ViewMode;
+  walkPreset: WalkPresetId;
+  walkPassthrough: boolean;
+  walkInputRef: MutableRefObject<WalkInput>;
   onSelectRoom: (room: RoomId) => void;
   onCycleWalls: () => void;
   onToggleLabels: () => void;
@@ -36,6 +55,16 @@ interface HudOverlayProps {
   onChangeWardrobeDepth: (cm: number) => void;
   onResetWardrobe: () => void;
   onTestWardrobe245: () => void;
+  onToggleEditMode: () => void;
+  onSelectFurniture: (id: EditableFurnitureId) => void;
+  onNudgeFurniture: (id: EditableFurnitureId, dxDelta: number, dzDelta: number) => void;
+  onRotateFurniture: (id: EditableFurnitureId, degDelta: number) => void;
+  onUndoLayout: () => void;
+  onResetLayout: () => void;
+  onExportJson: () => Promise<void>;
+  onToggleWalkMode: () => void;
+  onSelectWalkPreset: (id: WalkPresetId) => void;
+  onToggleWalkPassthrough: () => void;
 }
 
 const WALL_MODE_LABELS: Record<WallMode, string> = {
@@ -58,6 +87,15 @@ export function HudOverlay({
   wardrobeWidthCm,
   wardrobeDepthCm,
   analysis,
+  editMode,
+  selectedFurnitureId,
+  overrides,
+  isModified,
+  canUndo,
+  viewMode,
+  walkPreset,
+  walkPassthrough,
+  walkInputRef,
   onSelectRoom,
   onCycleWalls,
   onToggleLabels,
@@ -67,6 +105,16 @@ export function HudOverlay({
   onChangeWardrobeDepth,
   onResetWardrobe,
   onTestWardrobe245,
+  onToggleEditMode,
+  onSelectFurniture,
+  onNudgeFurniture,
+  onRotateFurniture,
+  onUndoLayout,
+  onResetLayout,
+  onExportJson,
+  onToggleWalkMode,
+  onSelectWalkPreset,
+  onToggleWalkPassthrough,
 }: HudOverlayProps) {
   const issueCount = analysis.collisionCount + analysis.warningCount;
   const worstBadgeSeverity: CheckSeverity =
@@ -78,10 +126,17 @@ export function HudOverlay({
       <header className="hud-header">
         <div className="brand-card">
           <div>
-            <h1 className="brand-title">Rilievo Appartamento 3D</h1>
+            <div className="brand-title-row">
+              <h1 className="brand-title">Rilievo Appartamento 3D</h1>
+              {isModified && (
+                <span id="badge-layout-modified" className="modified-badge">
+                  Modificato
+                </span>
+              )}
+            </div>
             <div className="brand-sub">
               <span className="scale-badge">1:50 · cm</span>
-              <span className="brand-note">Cucina lineare · Lavatrice 90° · Armadio 275 cm</span>
+              <span className="brand-note">Cucina lineare · Lavatrice 90° · Armadio {wardrobeWidthCm} cm</span>
             </div>
           </div>
         </div>
@@ -123,7 +178,7 @@ export function HudOverlay({
               <div>
                 <div className="drawer-title">Verifica Misure &amp; Tolleranze</div>
                 <div className="drawer-subtitle">
-                  Controllo collisioni in tempo reale (unità in cm)
+                  Controllo collisioni e muri finestra in tempo reale (cm)
                 </div>
               </div>
               <button
@@ -138,7 +193,6 @@ export function HudOverlay({
             </div>
 
             <div className="drawer-body">
-              {/* Controlli parametrici armadio */}
               <section className="param-section">
                 <div className="param-section-head">
                   <span className="param-section-title">Armadio ante scorrevoli</span>
@@ -207,7 +261,6 @@ export function HudOverlay({
                 </div>
               </section>
 
-              {/* Lista verifiche */}
               <div className="checks-list">
                 {analysis.checks.map((check) => (
                   <div key={check.id} className={`check-item ${check.severity}`}>
@@ -226,76 +279,132 @@ export function HudOverlay({
               </div>
 
               <div className="drawer-footer-note">
-                Tutte le quote sono centralizzate in <code>src/data/floorplan.ts</code> per
-                aggiornare rapidamente il modello dopo la misurazione finale col metro.
+                Tutte le quote sono centralizzate in <code>src/data/floorplan.ts</code>. Le
+                modifiche mobili vengono salvate automaticamente in <code>localStorage</code>.
               </div>
             </div>
           </aside>
         </>
       )}
 
-      {/* Dock inferiore mobile-first */}
-      <footer className="hud-bottom">
-        <div className="hint-strip">
-          Trascina per ruotare 360° · Pizzica / scorri per zoom · Tocca una stanza per mettere a fuoco
-        </div>
+      {/* Pannello Modifica Mobili (solo in modalità modifica + orbita) */}
+      {editMode && viewMode === 'orbit' && selectedFurnitureId && (
+        <FurnitureEditPanel
+          selectedId={selectedFurnitureId}
+          overrides={overrides}
+          wardrobeWidthCm={wardrobeWidthCm}
+          wardrobeDepthCm={wardrobeDepthCm}
+          itemSeverities={analysis.itemSeverities}
+          canUndo={canUndo}
+          onSelectId={onSelectFurniture}
+          onNudge={onNudgeFurniture}
+          onRotate={onRotateFurniture}
+          onResetWardrobe={onResetWardrobe}
+          onTestWardrobe245={onTestWardrobe245}
+          onUndo={onUndoLayout}
+          onResetLayout={onResetLayout}
+          onExportJson={onExportJson}
+          onClose={onToggleEditMode}
+        />
+      )}
 
-        <nav className="dock-scroll" aria-label="Controlli vista 3D">
-          <div className="dock-bar">
-            <div className="dock-group">
-              {CAMERA_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  id={`btn-room-${preset.id}`}
-                  type="button"
-                  className={`dock-btn ${activeRoom === preset.id ? 'is-active' : ''}`}
-                  onClick={() => onSelectRoom(preset.id)}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="dock-divider" aria-hidden="true" />
-
-            <div className="dock-group">
-              <button
-                id="btn-toggle-walls"
-                type="button"
-                className="dock-btn"
-                onClick={onCycleWalls}
-                title="Cambia visibilità pareti"
-              >
-                {wallMode === 'hidden' ? <EyeOff size={15} /> : <Layers size={15} />}
-                <span>Pareti</span>
-                <span className="dock-btn-meta">{WALL_MODE_LABELS[wallMode]}</span>
-              </button>
-
-              <button
-                id="btn-toggle-labels"
-                type="button"
-                className={`dock-btn ${showLabels ? 'is-toggled' : ''}`}
-                onClick={onToggleLabels}
-                title="Mostra/nascondi etichette"
-              >
-                {showLabels ? <Tag size={15} /> : <Eye size={15} />}
-                <span>Etichette</span>
-              </button>
-
-              <button
-                id="btn-reset-view"
-                type="button"
-                className="dock-btn"
-                onClick={onResetView}
-                title="Reimposta vista completa"
-              >
-                <RotateCcw size={15} />
-                <span>Reset</span>
-              </button>
-            </div>
+      {/* Controlli modalità "Cammina" oppure dock inferiore standard */}
+      {viewMode === 'walk' ? (
+        <WalkControlsOverlay
+          activePreset={walkPreset}
+          passthrough={walkPassthrough}
+          walkInputRef={walkInputRef}
+          onSelectPreset={onSelectWalkPreset}
+          onTogglePassthrough={onToggleWalkPassthrough}
+          onExitWalk={onToggleWalkMode}
+        />
+      ) : (
+        <footer className="hud-bottom">
+          <div className="hint-strip">
+            {editMode
+              ? 'Tocca o trascina un mobile per spostarlo · Usa il pannello per passi da 1/5 cm e rotazioni'
+              : 'Trascina per ruotare 360° · Pizzica / scorri per zoom · Tocca una stanza per mettere a fuoco'}
           </div>
-        </nav>
-      </footer>
+
+          <nav className="dock-scroll" aria-label="Controlli vista 3D">
+            <div className="dock-bar">
+              <div className="dock-group">
+                {CAMERA_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    id={`btn-room-${preset.id}`}
+                    type="button"
+                    className={`dock-btn ${activeRoom === preset.id ? 'is-active' : ''}`}
+                    onClick={() => onSelectRoom(preset.id)}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="dock-divider" aria-hidden="true" />
+
+              <div className="dock-group">
+                <button
+                  id="btn-toggle-edit"
+                  type="button"
+                  className={`dock-btn ${editMode ? 'is-active' : ''}`}
+                  onClick={onToggleEditMode}
+                  title="Seleziona e sposta i mobili"
+                >
+                  <Move size={15} />
+                  <span>Modifica mobili</span>
+                </button>
+
+                <button
+                  id="btn-toggle-walk"
+                  type="button"
+                  className="dock-btn"
+                  onClick={onToggleWalkMode}
+                  title="Entra in modalità camminata in prima persona"
+                >
+                  <Footprints size={15} />
+                  <span>Cammina</span>
+                </button>
+
+                <button
+                  id="btn-toggle-walls"
+                  type="button"
+                  className="dock-btn"
+                  onClick={onCycleWalls}
+                  title="Cambia visibilità pareti"
+                >
+                  {wallMode === 'hidden' ? <EyeOff size={15} /> : <Layers size={15} />}
+                  <span>Pareti</span>
+                  <span className="dock-btn-meta">{WALL_MODE_LABELS[wallMode]}</span>
+                </button>
+
+                <button
+                  id="btn-toggle-labels"
+                  type="button"
+                  className={`dock-btn ${showLabels ? 'is-toggled' : ''}`}
+                  onClick={onToggleLabels}
+                  title="Mostra/nascondi etichette"
+                >
+                  {showLabels ? <Tag size={15} /> : <Eye size={15} />}
+                  <span>Etichette</span>
+                </button>
+
+                <button
+                  id="btn-reset-view"
+                  type="button"
+                  className="dock-btn"
+                  onClick={onResetView}
+                  title="Reimposta vista completa"
+                >
+                  <RotateCcw size={15} />
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
+          </nav>
+        </footer>
+      )}
     </div>
   );
 }

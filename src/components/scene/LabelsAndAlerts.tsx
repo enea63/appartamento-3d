@@ -4,8 +4,9 @@ import {
   ROOMS,
   WARDROBE_DEFAULTS,
   cmToM,
-  getWardrobeRect,
+  getTransformedItemRect,
   type ApartmentAnalysis,
+  type FurnitureOverrides,
   type RoomId,
 } from '../../data/floorplan';
 
@@ -14,6 +15,7 @@ interface LabelsAndAlertsProps {
   activeRoom: RoomId;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
+  overrides: FurnitureOverrides;
   analysis: ApartmentAnalysis;
   onSelectRoom: (room: RoomId) => void;
 }
@@ -25,12 +27,20 @@ export function LabelsAndAlerts({
   activeRoom,
   wardrobeWidthCm,
   wardrobeDepthCm,
+  overrides,
   analysis,
   onSelectRoom,
 }: LabelsAndAlertsProps) {
   if (!visible) return null;
 
-  const wardrobe = getWardrobeRect(wardrobeWidthCm, wardrobeDepthCm);
+  const wardrobe = getTransformedItemRect('wardrobe', wardrobeWidthCm, wardrobeDepthCm, overrides);
+  const washer = getTransformedItemRect('washer', wardrobeWidthCm, wardrobeDepthCm, overrides);
+  const fridge = getTransformedItemRect('fridge', wardrobeWidthCm, wardrobeDepthCm, overrides);
+  const table = getTransformedItemRect('table', wardrobeWidthCm, wardrobeDepthCm, overrides);
+  const pcDesk = getTransformedItemRect('pcDesk', wardrobeWidthCm, wardrobeDepthCm, overrides);
+  const bookcase = getTransformedItemRect('bookcase', wardrobeWidthCm, wardrobeDepthCm, overrides);
+  const daybed = getTransformedItemRect('daybed', wardrobeWidthCm, wardrobeDepthCm, overrides);
+
   const wardrobeAlertClass =
     analysis.wardrobeSeverity === 'collision'
       ? 'alert-collision'
@@ -46,7 +56,6 @@ export function LabelsAndAlerts({
 
   return (
     <group>
-      {/* Etichette principali delle stanze */}
       {showRoomOverviewLabels && (
         <Html
           position={[cmToM(ROOMS.balcone.x + ROOMS.balcone.w / 2), cmToM(34), cmToM(-68)]}
@@ -112,7 +121,6 @@ export function LabelsAndAlerts({
         </Html>
       )}
 
-      {/* Badge stato armadio (visibile in Vista completa e Camera) */}
       {(showRoomOverviewLabels || showBedroomDetails) && (
         <Html
           position={[
@@ -134,46 +142,46 @@ export function LabelsAndAlerts({
         </Html>
       )}
 
-      {/* Dettagli Cucina */}
       {showKitchenDetails && (
         <>
           <Html position={[cmToM(238), cmToM(168), cmToM(142)]} center zIndexRange={LABEL_Z_RANGE}>
             <div className="fixture-label">Cucina lineare (1 parete)</div>
           </Html>
-          <Html position={[cmToM(16), cmToM(208), cmToM(48)]} center zIndexRange={LABEL_Z_RANGE}>
+          <Html position={[cmToM(fridge.x + fridge.w / 2), cmToM(208), cmToM(fridge.z + fridge.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
             <div className="fixture-label">Frigorifero</div>
           </Html>
-          <Html position={[cmToM(35), cmToM(92), cmToM(185)]} center zIndexRange={LABEL_Z_RANGE}>
+          <Html position={[cmToM(table.x + table.w / 2), cmToM(92), cmToM(table.z + table.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
             <div className="fixture-label">Tavolo libero</div>
           </Html>
         </>
       )}
 
-      {/* Dettagli Bagno */}
       {showBathDetails && (
         <>
-          <Html position={[cmToM(312), cmToM(108), cmToM(34)]} center zIndexRange={LABEL_Z_RANGE}>
+          <Html position={[cmToM(washer.x + washer.w / 2), cmToM(108), cmToM(washer.z + washer.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
             <div className="fixture-label">Lavatrice 90° · oblò Est</div>
           </Html>
-          <Html position={[cmToM(383), cmToM(98), cmToM(14)]} center zIndexRange={LABEL_Z_RANGE}>
-            <div className="fixture-label">Termosifone</div>
+          <Html position={[cmToM(363), cmToM(96), cmToM(6)]} center zIndexRange={LABEL_Z_RANGE}>
+            <div className="fixture-label">Termosifone incassato</div>
           </Html>
           <Html position={[cmToM(408), cmToM(120), cmToM(212)]} center zIndexRange={LABEL_Z_RANGE}>
             <div className="fixture-label">Doccia 120×80</div>
           </Html>
+          <Html position={[cmToM(422), cmToM(66), cmToM(100)]} center zIndexRange={LABEL_Z_RANGE}>
+            <div className="fixture-label">Respiro {analysis.gaps.bidetToShowerCm} cm</div>
+          </Html>
         </>
       )}
 
-      {/* Dettagli Camera */}
       {showBedroomDetails && (
         <>
-          <Html position={[cmToM(548), cmToM(135), cmToM(-45)]} center zIndexRange={LABEL_Z_RANGE}>
+          <Html position={[cmToM(pcDesk.x + pcDesk.w / 2), cmToM(135), cmToM(pcDesk.z + pcDesk.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
             <div className="fixture-label">Nicchia PC 156×60 · 2×27"</div>
           </Html>
-          <Html position={[cmToM(772), cmToM(232), cmToM(-95)]} center zIndexRange={LABEL_Z_RANGE}>
+          <Html position={[cmToM(bookcase.x + bookcase.w / 2), cmToM(232), cmToM(bookcase.z + 28)]} center zIndexRange={LABEL_Z_RANGE}>
             <div className="fixture-label">Libreria ad angolo</div>
           </Html>
-          <Html position={[cmToM(500), cmToM(95), cmToM(155)]} center zIndexRange={LABEL_Z_RANGE}>
+          <Html position={[cmToM(daybed.x + daybed.w / 2), cmToM(95), cmToM(daybed.z + daybed.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
             <div className="fixture-label">Lettino/Divano 190×85</div>
           </Html>
           <Html
@@ -190,7 +198,6 @@ export function LabelsAndAlerts({
         </>
       )}
 
-      {/* Dettagli Disimpegno */}
       {showHallDetails && (
         <Html position={[cmToM(330), cmToM(108), cmToM(378)]} center zIndexRange={LABEL_Z_RANGE}>
           <div className="fixture-label">Ingresso 80 cm</div>

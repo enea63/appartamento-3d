@@ -1,14 +1,39 @@
-import { KITCHEN_FURNITURE } from '../../data/floorplan';
+import {
+  KITCHEN_FURNITURE,
+  getBaseFurnitureRect,
+  type CheckSeverity,
+  type EditableFurnitureId,
+  type FurnitureOverrides,
+} from '../../data/floorplan';
 import { BoxCm } from './BoxCm';
+import { EditableFurnitureGroup } from './EditableFurnitureGroup';
+
+interface KitchenFurnitureProps {
+  editMode: boolean;
+  selectedId: EditableFurnitureId | null;
+  overrides: FurnitureOverrides;
+  itemSeverities: Record<EditableFurnitureId, CheckSeverity>;
+  onSelectItem: (id: EditableFurnitureId) => void;
+  onDragStart: (id: EditableFurnitureId) => void;
+  onDragMove: (id: EditableFurnitureId, dxCm: number, dzCm: number) => void;
+  onDragEnd: () => void;
+}
 
 /**
- * Cucina STRETTAMENTE LINEARE su UNA SOLA PARETE (parete Est, x = 210..270, z = 6..286).
- * Nessuna composizione ad angolo / a L / doppia.
- * Composizione da foto di riferimento: colonna forno/microonde, lavello nero incassato,
- * base piano lavoro e piano cottura a gas con pensili e cappa/box in linea.
- * Frigorifero e tavolo compatto libero sul lato sinistro con passaggio verso la portafinestra.
+ * Cucina STRETTAMENTE LINEARE su UNA SOLA PARETE (parete Est, x = 210..270, z = 2..282).
+ * INVARIATA — nessuna composizione ad angolo / a L / doppia.
+ * Frigorifero e tavolo compatto libero sul lato sinistro sono selezionabili in modalità modifica.
  */
-export function KitchenFurniture() {
+export function KitchenFurniture({
+  editMode,
+  selectedId,
+  overrides,
+  itemSeverities,
+  onSelectItem,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+}: KitchenFurnitureProps) {
   const { linearRun, fridge, table } = KITCHEN_FURNITURE;
   const runX = linearRun.x;
   const depth = linearRun.depthCm;
@@ -21,6 +46,9 @@ export function KitchenFurniture() {
   const oakAccent = '#a9855c';
   const counterColor = '#33363b'; // top antracite/pietra
   const wallUnitColor = '#eae6de';
+
+  const fridgeBase = getBaseFurnitureRect('fridge', 275, 62);
+  const tableBase = getBaseFurnitureRect('table', 275, 62);
 
   return (
     <group>
@@ -37,25 +65,18 @@ export function KitchenFurniture() {
         castShadow={false}
       />
 
-      {/* Moduli strictly linear su parete Est */}
+      {/* Moduli strictly linear su parete Est — INVARIATI */}
       {linearRun.modules.map((mod) => {
         if (mod.kind === 'tall-oven') {
-          // Colonna forno / microonde (60 x 60 x 216 cm)
           return (
             <group key={mod.id}>
-              {/* Zoccolo */}
               <BoxCm x={runX + 3} y={0} z={mod.z} w={depth - 3} h={10} d={mod.lengthCm} color="#2c2e33" roughness={0.5} />
-              {/* Corpo colonna */}
               <BoxCm x={runX + 2} y={10} z={mod.z + 0.5} w={depth - 2} h={linearRun.tallHeightCm - 10} d={mod.lengthCm - 1} color={frontColor} roughness={0.45} />
-              {/* Finitura superiore */}
               <BoxCm x={runX} y={linearRun.tallHeightCm} z={mod.z} w={depth} h={4} d={mod.lengthCm} color={oakAccent} roughness={0.55} />
-              {/* Forno incassato */}
               <BoxCm x={runX - 0.8} y={84} z={mod.z + 4} w={3} h={58} d={52} color="#1b1d20" roughness={0.18} metalness={0.6} />
               <BoxCm x={runX - 2.2} y={136} z={mod.z + 9} w={2} h={2} d={42} color="#c2c5ca" roughness={0.25} metalness={0.85} />
-              {/* Microonde incassato sopra il forno */}
               <BoxCm x={runX - 0.8} y={148} z={mod.z + 4} w={3} h={36} d={52} color="#202327" roughness={0.2} metalness={0.55} />
               <BoxCm x={runX - 1.2} y={154} z={mod.z + 9} w={1} h={24} d={34} color="#0c0e11" roughness={0.08} metalness={0.85} />
-              {/* Gole / maniglie inferiori e superiori */}
               <BoxCm x={runX - 0.8} y={76} z={mod.z + 8} w={1.5} h={1.8} d={44} color="#3a3d42" roughness={0.35} metalness={0.6} />
             </group>
           );
@@ -63,16 +84,11 @@ export function KitchenFurniture() {
 
         return (
           <group key={mod.id}>
-            {/* Zoccolo */}
             <BoxCm x={runX + 4} y={0} z={mod.z} w={depth - 4} h={10} d={mod.lengthCm} color="#2c2e33" roughness={0.5} />
-            {/* Base */}
             <BoxCm x={runX + 1.5} y={10} z={mod.z + 0.5} w={depth - 1.5} h={counterH - 14} d={mod.lengthCm - 1} color={frontColor} roughness={0.45} />
-            {/* Linea divisione anta / cassetto */}
             <BoxCm x={runX} y={counterH - 22} z={mod.z + 2} w={1.5} h={1.2} d={mod.lengthCm - 4} color="#968f84" roughness={0.5} />
-            {/* Top */}
             <BoxCm x={runX} y={counterH - 4} z={mod.z} w={depth} h={4} d={mod.lengthCm} color={counterColor} roughness={0.32} metalness={0.18} />
 
-            {/* Pensile in linea (parete Est) */}
             <BoxCm
               x={runX + depth - wallUnitD}
               y={wallBottom}
@@ -83,7 +99,6 @@ export function KitchenFurniture() {
               color={mod.kind === 'hob' ? '#d8d3ca' : wallUnitColor}
               roughness={0.42}
             />
-            {/* Barra fascia sottopensile legno */}
             <BoxCm
               x={runX + depth - wallUnitD}
               y={wallBottom - 2}
@@ -95,26 +110,19 @@ export function KitchenFurniture() {
               roughness={0.55}
             />
 
-            {/* Dettagli specifici per Lavello Nero Incassato */}
             {mod.kind === 'sink' && (
               <group>
-                {/* Bordo lavello nero */}
                 <BoxCm x={runX + 7} y={counterH - 0.5} z={mod.z + 10} w={46} h={1.4} d={60} color="#17191c" roughness={0.38} metalness={0.15} />
-                {/* Vasca scura incassata */}
                 <BoxCm x={runX + 10} y={counterH - 0.1} z={mod.z + 13} w={40} h={0.6} d={54} color="#0b0c0e" roughness={0.25} metalness={0.2} />
-                {/* Miscelatore ad arco cromato */}
                 <BoxCm x={runX + 52} y={counterH} z={mod.z + 39} w={4} h={28} d={4} color="#26292e" roughness={0.28} metalness={0.75} />
                 <BoxCm x={runX + 36} y={counterH + 26} z={mod.z + 39} w={20} h={3.5} d={3.5} color="#26292e" roughness={0.28} metalness={0.75} />
                 <BoxCm x={runX + 36} y={counterH + 21} z={mod.z + 39} w={3} h={6} d={3.5} color="#26292e" roughness={0.28} metalness={0.75} />
               </group>
             )}
 
-            {/* Dettagli specifici per Piano Cottura a Gas + Cappa/Box integrata */}
             {mod.kind === 'hob' && (
               <group>
-                {/* Piano cottura inox/vetro nero */}
                 <BoxCm x={runX + 8} y={counterH} z={mod.z + 8} w={46} h={1.4} d={64} color="#202327" roughness={0.24} metalness={0.55} />
-                {/* 4 Bruciatori a gas con griglie */}
                 {[
                   [runX + 19, mod.z + 22],
                   [runX + 41, mod.z + 22],
@@ -123,13 +131,12 @@ export function KitchenFurniture() {
                 ].map(([bx, bz], idx) => (
                   <group key={idx}>
                     <BoxCm x={bx - 7} y={counterH + 1.4} z={bz - 7} w={14} h={1.8} d={14} color="#111315" roughness={0.6} metalness={0.35} />
-                    <mesh position={[(bx) * 0.01, (counterH + 2.2) * 0.01, (bz) * 0.01]}>
+                    <mesh position={[bx * 0.01, (counterH + 2.2) * 0.01, bz * 0.01]}>
                       <cylinderGeometry args={[0.042, 0.046, 0.022, 16]} />
                       <meshStandardMaterial color="#3b4048" roughness={0.3} metalness={0.8} />
                     </mesh>
                   </group>
                 ))}
-                {/* Box cappa aspirante integrata sotto il pensile */}
                 <BoxCm
                   x={runX + depth - 42}
                   y={wallBottom - 8}
@@ -147,26 +154,41 @@ export function KitchenFurniture() {
         );
       })}
 
-      {/* ================================================================= */}
-      {/* FRIGORIFERO libero lato sinistro (Ovest)                          */}
-      {/* ================================================================= */}
-      <group>
+      {/* FRIGORIFERO libero lato sinistro (Ovest) — modificabile */}
+      <EditableFurnitureGroup
+        id="fridge"
+        baseRect={fridgeBase}
+        heightCm={fridge.h}
+        transform={overrides.fridge}
+        editMode={editMode}
+        isSelected={selectedId === 'fridge'}
+        severity={itemSeverities.fridge}
+        onSelect={onSelectItem}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
         <BoxCm x={fridge.x} y={0} z={fridge.z} w={fridge.w} d={fridge.d} h={fridge.h} color="#bcc2c9" roughness={0.3} metalness={0.55} />
-        {/* Separazione congelatore / frigo */}
         <BoxCm x={fridge.x + fridge.w - 0.5} y={76} z={fridge.z + 2} w={1.2} h={1.6} d={fridge.d - 4} color="#4f545c" roughness={0.35} />
-        {/* Maniglie verticali */}
         <BoxCm x={fridge.x + fridge.w} y={90} z={fridge.z + fridge.d - 10} w={3.2} h={42} d={2.5} color="#42464c" roughness={0.28} metalness={0.75} />
         <BoxCm x={fridge.x + fridge.w} y={32} z={fridge.z + fridge.d - 10} w={3.2} h={28} d={2.5} color="#42464c" roughness={0.28} metalness={0.75} />
-      </group>
+      </EditableFurnitureGroup>
 
-      {/* ================================================================= */}
-      {/* TAVOLO COMPATTO libero lato sinistro + 2 sedie                    */}
-      {/* (mantiene libero il passaggio 129 cm verso portafinestra 75 cm)   */}
-      {/* ================================================================= */}
-      <group>
-        {/* Piano tavolo rovere */}
+      {/* TAVOLO COMPATTO libero lato sinistro + 2 sedie — modificabile */}
+      <EditableFurnitureGroup
+        id="table"
+        baseRect={tableBase}
+        heightCm={table.h}
+        transform={overrides.table}
+        editMode={editMode}
+        isSelected={selectedId === 'table'}
+        severity={itemSeverities.table}
+        onSelect={onSelectItem}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
         <BoxCm x={table.x} y={table.h - 3.5} z={table.z} w={table.w} h={3.5} d={table.d} color="#b78f63" roughness={0.48} />
-        {/* 4 gambe snelle */}
         {[
           [table.x + 4, table.z + 4],
           [table.x + table.w - 8, table.z + 4],
@@ -195,7 +217,7 @@ export function KitchenFurniture() {
           <BoxCm x={table.x + 20} y={0} z={table.z + table.d + 17} w={3} h={44} d={3} color="#2c2f35" />
           <BoxCm x={table.x + 51} y={0} z={table.z + table.d + 17} w={3} h={44} d={3} color="#2c2f35" />
         </group>
-      </group>
+      </EditableFurnitureGroup>
     </group>
   );
 }

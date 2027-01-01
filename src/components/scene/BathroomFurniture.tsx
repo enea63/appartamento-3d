@@ -1,21 +1,53 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { BATHROOM_FURNITURE, cmToM } from '../../data/floorplan';
+import {
+  BATHROOM_FURNITURE,
+  cmToM,
+  getBaseFurnitureRect,
+  type CheckSeverity,
+  type EditableFurnitureId,
+  type FurnitureOverrides,
+} from '../../data/floorplan';
 import { BoxCm } from './BoxCm';
+import { EditableFurnitureGroup } from './EditableFurnitureGroup';
+
+interface BathroomFurnitureProps {
+  editMode: boolean;
+  selectedId: EditableFurnitureId | null;
+  overrides: FurnitureOverrides;
+  itemSeverities: Record<EditableFurnitureId, CheckSeverity>;
+  onSelectItem: (id: EditableFurnitureId) => void;
+  onDragStart: (id: EditableFurnitureId) => void;
+  onDragMove: (id: EditableFurnitureId, dxCm: number, dzCm: number) => void;
+  onDragEnd: () => void;
+}
 
 /**
- * Bagno 168 × 272 cm (disposizione riferimento 1798827397983.jpg con lavatrice RUOTATA DI 90°):
- * - Termosifone sotto la finestra da 75 cm (parete Nord)
- * - Lavatrice in angolo Nord-Ovest RUOTATA DI 90°: schienale su parete Ovest, oblò rivolto a EST (+X)
- *   con area di verifica apertura oblò (45 cm) evidenziata sul pavimento (106 cm liberi fino a parete Est).
+ * Bagno 168 × 272 cm:
+ * - Termosifone incassato nella nicchia sottofinestra (prof. 7 cm, sporge solo 3.5 cm in stanza)
+ * - Lavatrice in angolo Nord-Ovest RUOTATA DI 90° (oblò rivolto a Est +X) con verifica 45 cm
  * - Mobile lavabo sospeso su parete Ovest
- * - WC e Bidet su parete Est
+ * - WC e Bidet spostati più vicini alla finestra (respiro 32 cm dalla doccia 120×80 cm!)
  * - Doccia rettangolare 120 × 80 cm in angolo Sud-Est
  */
-export function BathroomFurniture() {
+export function BathroomFurniture({
+  editMode,
+  selectedId,
+  overrides,
+  itemSeverities,
+  onSelectItem,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+}: BathroomFurnitureProps) {
   const { radiator, washingMachine, sink, wc, bidet, shower } = BATHROOM_FURNITURE;
 
-  // Area verifica apertura oblò (45 cm verso Est +X)
+  const washerBase = getBaseFurnitureRect('washer', 275, 62);
+  const sinkBase = getBaseFurnitureRect('sink', 275, 62);
+  const wcBase = getBaseFurnitureRect('wc', 275, 62);
+  const bidetBase = getBaseFurnitureRect('bidet', 275, 62);
+
+  // Area verifica apertura oblò (45 cm verso Est +X, ruota insieme alla lavatrice)
   const clearanceOutline = useMemo(() => {
     const x1 = cmToM(washingMachine.x + washingMachine.w);
     const x2 = cmToM(washingMachine.x + washingMachine.w + washingMachine.doorSwingClearanceCm);
@@ -31,16 +63,16 @@ export function BathroomFurniture() {
     ];
     const geom = new THREE.BufferGeometry().setFromPoints(pts);
     const mat = new THREE.LineBasicMaterial({
-      color: '#1d7a52',
+      color: itemSeverities.washer === 'collision' ? '#c0352b' : '#1d7a52',
       transparent: true,
       opacity: 0.78,
     });
     return new THREE.Line(geom, mat);
-  }, [washingMachine]);
+  }, [washingMachine, itemSeverities.washer]);
 
   return (
     <group>
-      {/* Termosifone sotto finestra 75 cm (parete Nord) */}
+      {/* Termosifone INCASSATO nella nicchia sottofinestra (sporge solo 3.5 cm in stanza) */}
       <group>
         {Array.from({ length: 11 }).map((_, i) => (
           <BoxCm
@@ -60,11 +92,20 @@ export function BathroomFurniture() {
         <BoxCm x={radiator.x} y={radiator.bottomCm + radiator.h - 8} z={radiator.z + 2} w={radiator.w} h={4} d={6} color="#e5e5e2" roughness={0.35} />
       </group>
 
-      {/* ================================================================= */}
-      {/* LAVATRICE RUOTATA DI 90° (angolo NW, oblò rivolto a EST +X)       */}
-      {/* ================================================================= */}
-      <group>
-        {/* Corpo lavatrice */}
+      {/* LAVATRICE RUOTATA DI 90° (oblò Est +X) — modificabile */}
+      <EditableFurnitureGroup
+        id="washer"
+        baseRect={washerBase}
+        heightCm={washingMachine.h}
+        transform={overrides.washer}
+        editMode={editMode}
+        isSelected={selectedId === 'washer'}
+        severity={itemSeverities.washer}
+        onSelect={onSelectItem}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
         <BoxCm
           x={washingMachine.x}
           y={0}
@@ -76,7 +117,6 @@ export function BathroomFurniture() {
           roughness={0.26}
           metalness={0.08}
         />
-        {/* Pannello comandi superiore frontale (lato Est = x max) */}
         <BoxCm
           x={washingMachine.x + washingMachine.w - 1}
           y={68}
@@ -87,11 +127,8 @@ export function BathroomFurniture() {
           color="#e0e3e7"
           roughness={0.3}
         />
-        {/* Cassetto detersivo */}
         <BoxCm x={washingMachine.x + washingMachine.w + 0.4} y={71} z={washingMachine.z + 6} w={1} h={7} d={14} color="#c9ced4" roughness={0.35} />
-        {/* Display digitale */}
         <BoxCm x={washingMachine.x + washingMachine.w + 0.4} y={71} z={washingMachine.z + 38} w={1} h={6} d={15} color="#1f242c" roughness={0.2} />
-        {/* Manopola programmi */}
         <mesh
           position={[cmToM(washingMachine.x + washingMachine.w + 1.2), cmToM(74), cmToM(washingMachine.z + 30)]}
           rotation={[0, 0, Math.PI / 2]}
@@ -120,45 +157,77 @@ export function BathroomFurniture() {
           w={washingMachine.doorSwingClearanceCm}
           h={0.5}
           d={washingMachine.d}
-          color="#1d7a52"
+          color={itemSeverities.washer === 'collision' ? '#c0352b' : '#1d7a52'}
           opacity={0.14}
           transparent
           castShadow={false}
           receiveShadow={false}
         />
         <primitive object={clearanceOutline} />
-      </group>
+      </EditableFurnitureGroup>
 
-      {/* Mobile lavabo sospeso su parete Ovest */}
-      <group>
+      {/* Mobile lavabo sospeso su parete Ovest — modificabile */}
+      <EditableFurnitureGroup
+        id="sink"
+        baseRect={sinkBase}
+        heightCm={sink.h}
+        transform={overrides.sink}
+        editMode={editMode}
+        isSelected={selectedId === 'sink'}
+        severity={itemSeverities.sink}
+        onSelect={onSelectItem}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
         <BoxCm x={sink.x} y={48} z={sink.z} w={sink.w} h={34} d={sink.d} color="#c5b49b" roughness={0.5} />
         <BoxCm x={sink.x} y={82} z={sink.z - 1} w={sink.w + 1} h={4} d={sink.d + 2} color="#f7f7f5" roughness={0.22} />
-        {/* Vasca lavabo */}
         <BoxCm x={sink.x + 8} y={85.2} z={sink.z + 10} w={27} h={1.2} d={44} color="#dce2e6" roughness={0.18} />
-        {/* Miscelatore su lato Ovest */}
         <BoxCm x={sink.x + 3} y={86} z={sink.z + 30.5} w={4} h={13} d={3} color="#cfd4da" roughness={0.2} metalness={0.88} />
         <BoxCm x={sink.x + 4} y={97} z={sink.z + 30.5} w={12} h={2.5} d={3} color="#cfd4da" roughness={0.2} metalness={0.88} />
-        {/* Specchio su parete Ovest */}
         <BoxCm x={sink.x - 1} y={108} z={sink.z + 4} w={2} h={74} d={sink.d - 8} color="#c3d4dc" roughness={0.08} metalness={0.88} />
-      </group>
+      </EditableFurnitureGroup>
 
-      {/* WC su parete Est */}
-      <group>
+      {/* WC spostato più vicino alla finestra Nord — modificabile */}
+      <EditableFurnitureGroup
+        id="wc"
+        baseRect={wcBase}
+        heightCm={wc.h}
+        transform={overrides.wc}
+        editMode={editMode}
+        isSelected={selectedId === 'wc'}
+        severity={itemSeverities.wc}
+        onSelect={onSelectItem}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
         <BoxCm x={wc.x + wc.w - 1.5} y={102} z={wc.z + 10} w={1.5} h={14} d={18} color="#cfd4da" roughness={0.25} metalness={0.75} />
         <BoxCm x={wc.x + 6} y={4} z={wc.z + 2} w={wc.w - 6} h={36} d={wc.d - 4} color="#f5f6f7" roughness={0.2} />
         <BoxCm x={wc.x + 3} y={40} z={wc.z + 1} w={wc.w - 8} h={4} d={wc.d - 2} color="#ffffff" roughness={0.18} />
-      </group>
+      </EditableFurnitureGroup>
 
-      {/* Bidet su parete Est */}
-      <group>
+      {/* Bidet spostato più vicino al WC (32 cm liberi dalla doccia) — modificabile */}
+      <EditableFurnitureGroup
+        id="bidet"
+        baseRect={bidetBase}
+        heightCm={bidet.h}
+        transform={overrides.bidet}
+        editMode={editMode}
+        isSelected={selectedId === 'bidet'}
+        severity={itemSeverities.bidet}
+        onSelect={onSelectItem}
+        onDragStart={onDragStart}
+        onDragMove={onDragMove}
+        onDragEnd={onDragEnd}
+      >
         <BoxCm x={bidet.x + 6} y={4} z={bidet.z + 2} w={bidet.w - 6} h={35} d={bidet.d - 4} color="#f5f6f7" roughness={0.2} />
         <BoxCm x={bidet.x + 12} y={38.5} z={bidet.z + 6} w={28} h={1.6} d={26} color="#e2e7ea" roughness={0.16} />
         <BoxCm x={bidet.x + 42} y={39} z={bidet.z + 17} w={8} h={8} d={4} color="#cfd4da" roughness={0.2} metalness={0.88} />
-      </group>
+      </EditableFurnitureGroup>
 
-      {/* Doccia rettangolare 120 × 80 cm in angolo Sud-Est */}
+      {/* Doccia rettangolare 120 × 80 cm in angolo Sud-Est (fissa) */}
       <group>
-        {/* Piatto doccia */}
         <BoxCm
           x={shower.x}
           y={1.5}
@@ -169,7 +238,6 @@ export function BathroomFurniture() {
           color="#edf1f3"
           roughness={0.28}
         />
-        {/* Scarico lineare */}
         <BoxCm
           x={shower.x + 12}
           y={shower.trayHeightCm + 1.4}
@@ -181,7 +249,6 @@ export function BathroomFurniture() {
           roughness={0.3}
           metalness={0.7}
         />
-        {/* Vetro box doccia lato Nord (80 cm) */}
         <BoxCm
           x={shower.x}
           y={shower.trayHeightCm + 1.5}
@@ -196,7 +263,6 @@ export function BathroomFurniture() {
           metalness={0.18}
           castShadow={false}
         />
-        {/* Vetro box doccia lato Ovest (120 cm) */}
         <BoxCm
           x={shower.x}
           y={shower.trayHeightCm + 1.5}
@@ -211,11 +277,9 @@ export function BathroomFurniture() {
           metalness={0.18}
           castShadow={false}
         />
-        {/* Profili antracite box doccia */}
         <BoxCm x={shower.x - 0.5} y={shower.trayHeightCm + 1.5} z={shower.z - 0.5} w={3.5} h={shower.glassHeightCm} d={3.5} color="#2f343a" roughness={0.35} metalness={0.6} />
         <BoxCm x={shower.x} y={shower.trayHeightCm + shower.glassHeightCm - 1} z={shower.z - 0.5} w={shower.w} h={3} d={3} color="#2f343a" roughness={0.35} metalness={0.6} />
         <BoxCm x={shower.x - 0.5} y={shower.trayHeightCm + shower.glassHeightCm - 1} z={shower.z} w={3} h={3} d={shower.d} color="#2f343a" roughness={0.35} metalness={0.6} />
-        {/* Colonna doccia & soffione su parete Est */}
         <BoxCm x={shower.x + shower.w - 5.5} y={95} z={shower.z + 56} w={3.5} h={108} d={3.5} color="#cfd4da" roughness={0.22} metalness={0.85} />
         <BoxCm x={shower.x + shower.w - 30} y={200} z={shower.z + 56} w={26} h={3} d={3.5} color="#cfd4da" roughness={0.22} metalness={0.85} />
         <mesh position={[cmToM(shower.x + shower.w - 28), cmToM(198), cmToM(shower.z + 58)]}>

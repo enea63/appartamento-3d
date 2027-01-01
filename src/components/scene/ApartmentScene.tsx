@@ -1,0 +1,201 @@
+import { useEffect, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { ContactShadows, OrbitControls } from '@react-three/drei';
+import * as THREE from 'three';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import {
+  CAMERA_PRESETS,
+  cmToM,
+  type ApartmentAnalysis,
+  type RoomId,
+  type WallMode,
+} from '../../data/floorplan';
+import { Structure } from './Structure';
+import { KitchenFurniture } from './KitchenFurniture';
+import { BathroomFurniture } from './BathroomFurniture';
+import { BedroomFurniture } from './BedroomFurniture';
+import { LabelsAndAlerts } from './LabelsAndAlerts';
+
+interface ApartmentSceneProps {
+  activeRoom: RoomId;
+  transitionNonce: number;
+  wallMode: WallMode;
+  showLabels: boolean;
+  wardrobeWidthCm: number;
+  wardrobeDepthCm: number;
+  analysis: ApartmentAnalysis;
+  onSelectRoom: (room: RoomId) => void;
+}
+
+function CameraRig({
+  activeRoom,
+  transitionNonce,
+}: {
+  activeRoom: RoomId;
+  transitionNonce: number;
+}) {
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const { camera, size } = useThree();
+  const isTransitioningRef = useRef(false);
+  const desiredPosRef = useRef(new THREE.Vector3());
+  const desiredTargetRef = useRef(new THREE.Vector3());
+
+  useEffect(() => {
+    const preset = CAMERA_PRESETS.find((p) => p.id === activeRoom) ?? CAMERA_PRESETS[0];
+    const baseTarget = new THREE.Vector3(
+      cmToM(preset.targetCm[0]),
+      cmToM(preset.targetCm[1]),
+      cmToM(preset.targetCm[2])
+    );
+    const basePos = new THREE.Vector3(
+      cmToM(preset.positionCm[0]),
+      cmToM(preset.positionCm[1]),
+      cmToM(preset.positionCm[2])
+    );
+
+    // Su schermi verticali (mobile portrait), allontana automaticamente la camera per inquadrare tutto
+    const aspect = size.width / Math.max(1, size.height);
+    if (aspect < 1.0) {
+      const distanceScale = activeRoom === 'full' ? Math.min(2.2, 1.18 / aspect) : Math.min(1.65, 1.02 / aspect);
+      const offset = basePos.clone().sub(baseTarget).multiplyScalar(distanceScale);
+      basePos.copy(baseTarget).add(offset);
+    }
+
+    desiredPosRef.current.copy(basePos);
+    desiredTargetRef.current.copy(baseTarget);
+
+    if (transitionNonce === 0) {
+      // Prima apertura: posiziona subito senza scatti
+      camera.position.copy(desiredPosRef.current);
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(desiredTargetRef.current);
+        controlsRef.current.update();
+      }
+      isTransitioningRef.current = false;
+    } else {
+      isTransitioningRef.current = true;
+    }
+  }, [activeRoom, transitionNonce, camera, size.width, size.height]);
+
+  useFrame((_, delta) => {
+    if (!isTransitioningRef.current || !controlsRef.current) return;
+    const t = 1 - Math.exp(-5.5 * Math.min(delta, 0.05));
+    camera.position.lerp(desiredPosRef.current, t);
+    controlsRef.current.target.lerp(desiredTargetRef.current, t);
+    controlsRef.current.update();
+
+    if (
+      camera.position.distanceTo(desiredPosRef.current) < 0.03 &&
+      controlsRef.current.target.distanceTo(desiredTargetRef.current) < 0.03
+    ) {
+      camera.position.copy(desiredPosRef.current);
+      controlsRef.current.target.copy(desiredTargetRef.current);
+      controlsRef.current.update();
+      isTransitioningRef.current = false;
+    }
+  });
+
+  return (
+    <OrbitControls
+      ref={controlsRef}
+      makeDefault
+      enableDamping
+      dampingFactor={0.08}
+      rotateSpeed={0.8}
+      zoomSpeed={0.95}
+      panSpeed={0.85}
+      minPolarAngle={0.1}
+      maxPolarAngle={Math.PI / 2 - 0.05}
+      minDistance={2.2}
+      maxDistance={26}
+      touches={{
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      }}
+      onStart={() => {
+        isTransitioningRef.current = false;
+      }}
+    />
+  );
+}
+
+export function ApartmentScene({
+  activeRoom,
+  transitionNonce,
+  wallMode,
+  showLabels,
+  wardrobeWidthCm,
+  wardrobeDepthCm,
+  analysis,
+  onSelectRoom,
+}: ApartmentSceneProps) {
+  return (
+    <div className="canvas-layer">
+      <Canvas
+        shadows
+        dpr={[1, 2]}
+        camera={{ fov: 38, near: 0.1, far: 80, position: [4.05, 6.8, 9.2] }}
+        gl={{
+          antialias: true,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.02,
+        }}
+      >
+        <color attach="background" args={['#f2efe9']} />
+        <fog attach="fog" args={['#f2efe9', 26, 52]} />
+
+        {/* Illuminazione studio architettonico (nessun asset esterno richiesto) */}
+        <hemisphereLight args={['#fffdf9', '#c8c0b4', 0.92]} />
+        <directionalLight
+          position={[8.5, 13.5, 7.5]}
+          intensity={1.38}
+          color="#fffaf0"
+          castShadow
+          shadow-mapSize={[2048, 2048]}
+          shadow-camera-left={-7}
+          shadow-camera-right={10}
+          shadow-camera-top={8}
+          shadow-camera-bottom={-6}
+          shadow-camera-near={1}
+          shadow-camera-far={30}
+          shadow-bias={-0.0004}
+        />
+        <directionalLight position={[-6, 7, -5]} intensity={0.45} color="#dce8f5" />
+
+        {/* Piano di base studio con ombra morbida */}
+        <ContactShadows
+          position={[cmToM(385), cmToM(-18.1), cmToM(145)]}
+          opacity={0.34}
+          scale={18}
+          blur={2.2}
+          far={4}
+          color="#3b362e"
+        />
+
+        {/* Struttura architettonica e vani */}
+        <Structure wallMode={wallMode} activeRoom={activeRoom} onSelectRoom={onSelectRoom} />
+
+        {/* Arredi */}
+        <KitchenFurniture />
+        <BathroomFurniture />
+        <BedroomFurniture
+          wardrobeWidthCm={wardrobeWidthCm}
+          wardrobeDepthCm={wardrobeDepthCm}
+          analysis={analysis}
+        />
+
+        {/* Etichette e avvisi 3D */}
+        <LabelsAndAlerts
+          visible={showLabels}
+          activeRoom={activeRoom}
+          wardrobeWidthCm={wardrobeWidthCm}
+          wardrobeDepthCm={wardrobeDepthCm}
+          analysis={analysis}
+          onSelectRoom={onSelectRoom}
+        />
+
+        <CameraRig activeRoom={activeRoom} transitionNonce={transitionNonce} />
+      </Canvas>
+    </div>
+  );
+}

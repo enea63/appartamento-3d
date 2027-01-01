@@ -1,0 +1,289 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Layers,
+  RotateCcw,
+  Ruler,
+  Tag,
+  X,
+  XCircle,
+} from 'lucide-react';
+import {
+  CAMERA_PRESETS,
+  WARDROBE_DEFAULTS,
+  type ApartmentAnalysis,
+  type CheckSeverity,
+  type RoomId,
+  type WallMode,
+} from '../../data/floorplan';
+
+interface HudOverlayProps {
+  activeRoom: RoomId;
+  wallMode: WallMode;
+  showLabels: boolean;
+  drawerOpen: boolean;
+  wardrobeWidthCm: number;
+  wardrobeDepthCm: number;
+  analysis: ApartmentAnalysis;
+  onSelectRoom: (room: RoomId) => void;
+  onCycleWalls: () => void;
+  onToggleLabels: () => void;
+  onResetView: () => void;
+  onToggleDrawer: () => void;
+  onChangeWardrobeWidth: (cm: number) => void;
+  onChangeWardrobeDepth: (cm: number) => void;
+  onResetWardrobe: () => void;
+}
+
+const WALL_MODE_LABELS: Record<WallMode, string> = {
+  full: 'Intere',
+  cutaway: 'Sezione',
+  hidden: 'Nascoste',
+};
+
+function SeverityIcon({ severity }: { severity: CheckSeverity }) {
+  if (severity === 'collision') return <XCircle size={14} color="var(--status-err)" />;
+  if (severity === 'warning') return <AlertTriangle size={14} color="var(--status-warn)" />;
+  return <CheckCircle2 size={14} color="var(--status-ok)" />;
+}
+
+export function HudOverlay({
+  activeRoom,
+  wallMode,
+  showLabels,
+  drawerOpen,
+  wardrobeWidthCm,
+  wardrobeDepthCm,
+  analysis,
+  onSelectRoom,
+  onCycleWalls,
+  onToggleLabels,
+  onResetView,
+  onToggleDrawer,
+  onChangeWardrobeWidth,
+  onChangeWardrobeDepth,
+  onResetWardrobe,
+}: HudOverlayProps) {
+  const issueCount = analysis.collisionCount + analysis.warningCount;
+  const worstBadgeSeverity: CheckSeverity =
+    analysis.collisionCount > 0 ? 'collision' : analysis.warningCount > 0 ? 'warning' : 'ok';
+
+  return (
+    <div className="hud-root">
+      {/* Header superiore compatto */}
+      <header className="hud-header">
+        <div className="brand-card">
+          <div>
+            <h1 className="brand-title">Rilievo Appartamento 3D</h1>
+            <div className="brand-sub">
+              <span className="scale-badge">1:50 · cm</span>
+              <span className="brand-note">Cucina lineare · Lavatrice 90° · Armadio 275 cm</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="header-actions">
+          <button
+            id="btn-verifica-misure"
+            type="button"
+            className={`alert-toggle-btn ${
+              worstBadgeSeverity === 'collision'
+                ? 'has-collision'
+                : worstBadgeSeverity === 'warning'
+                  ? 'has-warning'
+                  : ''
+            } ${drawerOpen ? 'is-open' : ''}`}
+            onClick={onToggleDrawer}
+            aria-expanded={drawerOpen}
+            aria-controls="verifica-drawer"
+          >
+            <Ruler size={15} />
+            <span className="alert-toggle-label">Verifica Misure</span>
+            <span className={`alert-count-badge ${worstBadgeSeverity}`}>
+              {issueCount > 0 ? issueCount : 'OK'}
+            </span>
+          </button>
+        </div>
+      </header>
+
+      {/* Drawer Verifica Misure & Tolleranze */}
+      {drawerOpen && (
+        <>
+          <div className="drawer-backdrop" onClick={onToggleDrawer} />
+          <aside
+            id="verifica-drawer"
+            className="check-drawer"
+            aria-label="Verifica misure e tolleranze"
+          >
+            <div className="drawer-header">
+              <div>
+                <div className="drawer-title">Verifica Misure &amp; Tolleranze</div>
+                <div className="drawer-subtitle">
+                  Controllo collisioni in tempo reale (unità in cm)
+                </div>
+              </div>
+              <button
+                id="btn-close-drawer"
+                type="button"
+                className="icon-close-btn"
+                onClick={onToggleDrawer}
+                aria-label="Chiudi pannello verifica misure"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="drawer-body">
+              {/* Controlli parametrici armadio */}
+              <section className="param-section">
+                <div className="param-section-head">
+                  <span className="param-section-title">Armadio ante scorrevoli</span>
+                  <button
+                    id="btn-reset-wardrobe"
+                    type="button"
+                    className="reset-mini-btn"
+                    onClick={onResetWardrobe}
+                  >
+                    275×62 cm
+                  </button>
+                </div>
+
+                <div className="slider-row">
+                  <div className="slider-label-row">
+                    <label htmlFor="slider-wardrobe-width">Larghezza</label>
+                    <span className="slider-val">{wardrobeWidthCm} cm</span>
+                  </div>
+                  <input
+                    id="slider-wardrobe-width"
+                    className="range-input"
+                    type="range"
+                    min={WARDROBE_DEFAULTS.minWidthCm}
+                    max={WARDROBE_DEFAULTS.maxWidthCm}
+                    step={1}
+                    value={wardrobeWidthCm}
+                    onChange={(e) => onChangeWardrobeWidth(Number(e.target.value))}
+                  />
+                  <div className="slider-scale-hints">
+                    <span>{WARDROBE_DEFAULTS.minWidthCm} cm</span>
+                    <span>rif. 275</span>
+                    <span>{WARDROBE_DEFAULTS.maxWidthCm} cm</span>
+                  </div>
+                </div>
+
+                <div className="slider-row">
+                  <div className="slider-label-row">
+                    <label htmlFor="slider-wardrobe-depth">Profondità</label>
+                    <span className="slider-val">{wardrobeDepthCm} cm</span>
+                  </div>
+                  <input
+                    id="slider-wardrobe-depth"
+                    className="range-input"
+                    type="range"
+                    min={WARDROBE_DEFAULTS.minDepthCm}
+                    max={WARDROBE_DEFAULTS.maxDepthCm}
+                    step={1}
+                    value={wardrobeDepthCm}
+                    onChange={(e) => onChangeWardrobeDepth(Number(e.target.value))}
+                  />
+                  <div className="slider-scale-hints">
+                    <span>{WARDROBE_DEFAULTS.minDepthCm} cm</span>
+                    <span>rif. 60–65</span>
+                    <span>{WARDROBE_DEFAULTS.maxDepthCm} cm</span>
+                  </div>
+                </div>
+              </section>
+
+              {/* Lista verifiche */}
+              <div className="checks-list">
+                {analysis.checks.map((check) => (
+                  <div key={check.id} className={`check-item ${check.severity}`}>
+                    <div className="check-item-top">
+                      <span className="check-item-title">
+                        <SeverityIcon severity={check.severity} />
+                        {check.title}
+                      </span>
+                      <span className={`check-item-gap ${check.severity}`}>
+                        {check.gapCm < 0 ? `-${Math.abs(check.gapCm)} cm` : `${check.gapCm} cm`}
+                      </span>
+                    </div>
+                    <p className="check-item-detail">{check.detail}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="drawer-footer-note">
+                Tutte le quote sono centralizzate in <code>src/data/floorplan.ts</code> per
+                aggiornare rapidamente il modello dopo la misurazione finale col metro.
+              </div>
+            </div>
+          </aside>
+        </>
+      )}
+
+      {/* Dock inferiore mobile-first */}
+      <footer className="hud-bottom">
+        <div className="hint-strip">
+          Trascina per ruotare 360° · Pizzica / scorri per zoom · Tocca una stanza per mettere a fuoco
+        </div>
+
+        <nav className="dock-scroll" aria-label="Controlli vista 3D">
+          <div className="dock-bar">
+            <div className="dock-group">
+              {CAMERA_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  id={`btn-room-${preset.id}`}
+                  type="button"
+                  className={`dock-btn ${activeRoom === preset.id ? 'is-active' : ''}`}
+                  onClick={() => onSelectRoom(preset.id)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="dock-divider" aria-hidden="true" />
+
+            <div className="dock-group">
+              <button
+                id="btn-toggle-walls"
+                type="button"
+                className="dock-btn"
+                onClick={onCycleWalls}
+                title="Cambia visibilità pareti"
+              >
+                {wallMode === 'hidden' ? <EyeOff size={15} /> : <Layers size={15} />}
+                <span>Pareti</span>
+                <span className="dock-btn-meta">{WALL_MODE_LABELS[wallMode]}</span>
+              </button>
+
+              <button
+                id="btn-toggle-labels"
+                type="button"
+                className={`dock-btn ${showLabels ? 'is-toggled' : ''}`}
+                onClick={onToggleLabels}
+                title="Mostra/nascondi etichette"
+              >
+                {showLabels ? <Tag size={15} /> : <Eye size={15} />}
+                <span>Etichette</span>
+              </button>
+
+              <button
+                id="btn-reset-view"
+                type="button"
+                className="dock-btn"
+                onClick={onResetView}
+                title="Reimposta vista completa"
+              >
+                <RotateCcw size={15} />
+                <span>Reset</span>
+              </button>
+            </div>
+          </div>
+        </nav>
+      </footer>
+    </div>
+  );
+}

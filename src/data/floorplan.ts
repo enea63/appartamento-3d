@@ -19,6 +19,8 @@ export type WallMode = 'full' | 'cutaway' | 'hidden';
 export type ViewMode = 'orbit' | 'walk';
 export type WalkPresetId = 'ingresso' | 'cucina' | 'bagno' | 'camera' | 'davanti-armadio';
 export type BedroomLayoutPresetId = 'armadio-245' | 'test-armadio-275';
+export type BedsideMode = 'shelves' | 'nightstands';
+export type LightingMode = 'day' | 'evening';
 export type CheckSeverity = 'ok' | 'warning' | 'collision';
 
 export type EditableFurnitureId =
@@ -123,7 +125,7 @@ export interface EditableFurnitureMeta {
   defaultLocked?: boolean;
 }
 
-export const LAYOUT_STORAGE_KEY = 'appartamento3d_layout_v5';
+export const LAYOUT_STORAGE_KEY = 'appartamento3d_layout_v6';
 
 // ---------------------------------------------------------------------------
 // Costanti generali di struttura (cm) — muri finestra 30 cm da PDF geometra
@@ -516,10 +518,15 @@ export const BEDROOM_FURNITURE = {
     mattressHeightCm: 22,
     headboardHeightCm: 102,
   },
-  /** 2 mensoline sospese laterali */
+  /** 2 mensoline sospese laterali (modalità default 'shelves') */
   floatingShelves: [
     { x: 795, z: 40, w: 28, d: 34, y: 54, thicknessCm: 3.6 },
     { x: 795, z: 248, w: 28, d: 34, y: 54, thicknessCm: 3.6 },
+  ],
+  /** 2 comodini bassi scuri/neri ai lati letto (modalità 'nightstands') */
+  nightstands: [
+    { x: 781, z: 34, w: 42, d: 40, h: 46 },
+    { x: 781, z: 248, w: 42, d: 40, h: 46 },
   ],
   /** Lettino / divano compatto 190 × 85 cm attaccato alla rientranza della parete scrivania PC (z=33) */
   daybed: {
@@ -530,13 +537,14 @@ export const BEDROOM_FURNITURE = {
     seatHeightCm: 42,
     backHeightCm: 74,
   },
-  /** Specchio da parete a figura intera (48 × 178 cm) sul lato opposto del divano rispetto alla scrivania PC */
+  /** Specchio da parete a figura intera (48 × 178 cm) inclinato 3.5° senza compenetrare il muro Ovest */
   wallMirror: {
     x: 458.5,
     z: 230,
-    w: 7,
+    w: 14,
     d: 48,
     h: 178,
+    tiltRad: 0.061,
   },
 } as const;
 
@@ -864,7 +872,7 @@ export const WALK_PRESETS: WalkPreset[] = [
   { id: 'cucina', label: 'Cucina', positionCm: [135, 336], yawRad: 0.08 },
   { id: 'bagno', label: 'Bagno', positionCm: [326, 248], yawRad: -0.14 },
   { id: 'camera', label: 'Camera', positionCm: [482, 318], yawRad: -0.62 },
-  { id: 'davanti-armadio', label: 'Davanti armadio', positionCm: [568, 272], yawRad: -2.62 },
+  { id: 'davanti-armadio', label: 'Armadio', positionCm: [568, 272], yawRad: -2.62 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -991,21 +999,61 @@ export function getWasherDoorClearanceRect(washerRect: Rect2D, rotDeg = 0): Rect
     : { x: washerRect.x, z: washerRect.z - d, w: washerRect.w, d };
 }
 
+/** Trasforma i 2 comodini bassi solidalmente al letto matrimoniale */
+export function getBedsideNightstandRects(bedTransform?: FurnitureTransform): [Rect2D, Rect2D] {
+  const bed = BEDROOM_FURNITURE.bed;
+  const bedCx = bed.x + bed.w / 2;
+  const bedCz = bed.z + bed.d / 2;
+  const dx = bedTransform?.dxCm ?? 0;
+  const dz = bedTransform?.dzCm ?? 0;
+  const rad = ((bedTransform?.rotDeg ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const absC = Math.abs(cos);
+  const absS = Math.abs(sin);
+
+  const transformOne = (ns: { x: number; z: number; w: number; d: number }): Rect2D => {
+    const cx0 = ns.x + ns.w / 2 - bedCx;
+    const cz0 = ns.z + ns.d / 2 - bedCz;
+    const rx = cx0 * cos + cz0 * sin;
+    const rz = -cx0 * sin + cz0 * cos;
+    const effW = ns.w * absC + ns.d * absS;
+    const effD = ns.w * absS + ns.d * absC;
+    return {
+      x: bedCx + dx + rx - effW / 2,
+      z: bedCz + dz + rz - effD / 2,
+      w: effW,
+      d: effD,
+    };
+  };
+
+  return [
+    transformOne(BEDROOM_FURNITURE.nightstands[0]),
+    transformOne(BEDROOM_FURNITURE.nightstands[1]),
+  ];
+}
+
 export function getWalkFurnitureObstacles(
   wardrobeWidthCm: number,
   wardrobeDepthCm: number,
-  overrides: FurnitureOverrides
+  overrides: FurnitureOverrides,
+  bedsideMode: BedsideMode = 'shelves'
 ): Rect2D[] {
-  return EDITABLE_FURNITURE_META.map((meta) =>
+  const base = EDITABLE_FURNITURE_META.map((meta) =>
     getTransformedItemRect(meta.id, wardrobeWidthCm, wardrobeDepthCm, overrides)
   );
+  if (bedsideMode === 'nightstands') {
+    base.push(...getBedsideNightstandRects(overrides.bed));
+  }
+  return base;
 }
 
 export function getNearestObstacleMeasurement(
   id: EditableFurnitureId,
   wardrobeWidthCm: number,
   wardrobeDepthCm: number,
-  overrides: FurnitureOverrides
+  overrides: FurnitureOverrides,
+  bedsideMode: BedsideMode = 'shelves'
 ): NearestObstacleMeasurement | null {
   const target = getTransformedItemRect(id, wardrobeWidthCm, wardrobeDepthCm, overrides);
   const candidates: Array<{ label: string; rect: Rect2D; skipIfZero?: boolean }> = [];
@@ -1023,6 +1071,11 @@ export function getNearestObstacleMeasurement(
       label: meta.label,
       rect: getTransformedItemRect(meta.id, wardrobeWidthCm, wardrobeDepthCm, overrides),
     });
+  }
+  if (bedsideMode === 'nightstands' && id !== 'bed') {
+    const [n1, n2] = getBedsideNightstandRects(overrides.bed);
+    candidates.push({ label: 'Comodino Nord', rect: n1 });
+    candidates.push({ label: 'Comodino Sud', rect: n2 });
   }
 
   let worstCollision: NearestObstacleMeasurement | null = null;
@@ -1054,7 +1107,8 @@ export function getNearestObstacleMeasurement(
 export function analyzeApartmentLayout(
   wardrobeWidthCm: number,
   wardrobeDepthCm: number,
-  overrides: FurnitureOverrides = {}
+  overrides: FurnitureOverrides = {},
+  bedsideMode: BedsideMode = 'shelves'
 ): ApartmentAnalysis {
   const rects = {} as Record<EditableFurnitureId, Rect2D>;
   const itemSeverities = {} as Record<EditableFurnitureId, CheckSeverity>;
@@ -1380,6 +1434,48 @@ export function analyzeApartmentLayout(
       gapCm: 0,
       thresholdLabel: '0 sovrapposizioni',
       detail: `Sovrapposizioni rilevate: ${pairOverlaps.slice(0, 3).join(', ')}.`,
+    });
+  }
+
+  // 10. Comodini bassi / Mensole sospese ai lati del letto
+  if (bedsideMode === 'nightstands' && !isParked('bed')) {
+    const [nsNorth, nsSouth] = getBedsideNightstandRects(overrides.bed);
+    const nsToBookcase = !isParked('bookcase')
+      ? Math.round(rectDistanceCm(nsNorth, rects.bookcase).gap)
+      : 999;
+    const nsToWardrobe = !isParked('wardrobe')
+      ? Math.round(rectDistanceCm(nsSouth, rects.wardrobe).gap)
+      : 999;
+    const minNsGap = Math.min(nsToBookcase, nsToWardrobe);
+    const nsWallHit = WALL_COLLIDERS.some(
+      (w) =>
+        (rectDistanceCm(nsNorth, w).overlap && rectDistanceCm(nsNorth, w).gap < -1.2) ||
+        (rectDistanceCm(nsSouth, w).overlap && rectDistanceCm(nsSouth, w).gap < -1.2)
+    );
+    const nsSeverity: CheckSeverity =
+      minNsGap < 0 || nsWallHit ? 'collision' : minNsGap < 10 ? 'warning' : 'ok';
+    if (nsSeverity === 'collision') {
+      bumpSeverity('bed', 'collision');
+      if (nsToWardrobe < 0) bumpSeverity('wardrobe', 'collision');
+    }
+    checks.push({
+      id: 'bedside-clearance',
+      title: 'Comodini bassi ai lati letto',
+      severity: nsSeverity,
+      gapCm: minNsGap === 999 ? 0 : minNsGap,
+      thresholdLabel: 'marg. ≥ 10 cm',
+      detail: nsWallHit
+        ? 'Un comodino basso tocca una parete o un pilastro.'
+        : `Comodino Sud → Armadio: ${nsToWardrobe === 999 ? 'fuori' : `${nsToWardrobe} cm`} · Comodino Nord → Libreria: ${nsToBookcase === 999 ? 'fuori' : `${nsToBookcase} cm`}.`,
+    });
+  } else {
+    checks.push({
+      id: 'bedside-clearance',
+      title: 'Mensoline sospese ai lati letto',
+      severity: 'ok',
+      gapCm: 0,
+      thresholdLabel: '0 ingombro terra',
+      detail: '2 mensoline sospese (nessun comodino a terra; commutabile in Comodini bassi).',
     });
   }
 

@@ -1,17 +1,20 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
 import {
   AlertTriangle,
+  BedDouble,
   CheckCircle2,
   ChevronLeft,
   Eye,
   EyeOff,
   Footprints,
   Layers,
+  Moon,
   Move,
   RotateCcw,
   Ruler,
   Sun,
   Tag,
+  Umbrella,
   X,
   XCircle,
 } from 'lucide-react';
@@ -20,10 +23,12 @@ import {
   WARDROBE_DEFAULTS,
   type ApartmentAnalysis,
   type BedroomLayoutPresetId,
+  type BedsideMode,
   type CheckSeverity,
   type EditableFurnitureId,
   type FurnitureOverrides,
   type FurnitureRoomId,
+  type LightingMode,
   type RoomId,
   type ViewMode,
   type WalkPresetId,
@@ -38,6 +43,8 @@ interface HudOverlayProps {
   wallMode: WallMode;
   showLabels: boolean;
   awningOpen: boolean;
+  lightingMode: LightingMode;
+  bedsideMode: BedsideMode;
   constrainToWalls: boolean;
   drawerOpen: boolean;
   wardrobeWidthCm: number;
@@ -59,6 +66,8 @@ interface HudOverlayProps {
   onCycleWalls: () => void;
   onToggleLabels: () => void;
   onToggleAwning: () => void;
+  onToggleLighting: () => void;
+  onToggleBedsideMode: () => void;
   onToggleConstrainToWalls: () => void;
   onResetView: () => void;
   onToggleDrawer: () => void;
@@ -104,6 +113,8 @@ export function HudOverlay({
   wallMode,
   showLabels,
   awningOpen,
+  lightingMode,
+  bedsideMode,
   constrainToWalls,
   drawerOpen,
   wardrobeWidthCm,
@@ -125,6 +136,8 @@ export function HudOverlay({
   onCycleWalls,
   onToggleLabels,
   onToggleAwning,
+  onToggleLighting,
+  onToggleBedsideMode,
   onToggleConstrainToWalls,
   onResetView,
   onToggleDrawer,
@@ -240,8 +253,19 @@ export function HudOverlay({
           onClick={onToggleAwning}
           aria-pressed={awningOpen}
         >
-          <Sun size={12} />
+          <Umbrella size={12} />
           <span>Tendone balcone: {awningOpen ? 'APERTO' : 'CHIUSO (default)'}</span>
+        </button>
+
+        <button
+          id="btn-drawer-toggle-bedside"
+          type="button"
+          className={`edit-mini-toggle full ${bedsideMode === 'nightstands' ? 'is-active' : ''}`}
+          onClick={onToggleBedsideMode}
+          aria-pressed={bedsideMode === 'nightstands'}
+        >
+          <BedDouble size={12} />
+          <span>Lati letto: {bedsideMode === 'nightstands' ? 'Comodini bassi' : 'Mensoline sospese'}</span>
         </button>
       </section>
 
@@ -282,6 +306,18 @@ export function HudOverlay({
 
         <div className="header-actions">
           <button
+            id="btn-toggle-lighting"
+            type="button"
+            className={`hud-pill-btn ${lightingMode === 'evening' ? 'is-active' : ''}`}
+            onClick={onToggleLighting}
+            title="Alterna illuminazione Giorno / Sera"
+            aria-pressed={lightingMode === 'evening'}
+          >
+            {lightingMode === 'evening' ? <Moon size={14} /> : <Sun size={14} />}
+            <span className="header-btn-label">{lightingMode === 'evening' ? 'Sera' : 'Giorno'}</span>
+          </button>
+
+          <button
             id="btn-header-awning"
             type="button"
             className={`hud-pill-btn ${awningOpen ? 'is-active' : ''}`}
@@ -289,7 +325,7 @@ export function HudOverlay({
             title="Apri/chiudi tendone da sole balcone"
             aria-pressed={awningOpen}
           >
-            <Sun size={14} />
+            <Umbrella size={14} />
             <span className="header-btn-label">Tendone</span>
           </button>
 
@@ -382,6 +418,8 @@ export function HudOverlay({
                 activeBedroomPreset={activeBedroomPreset}
                 constrainToWalls={constrainToWalls}
                 awningOpen={awningOpen}
+                lightingMode={lightingMode}
+                bedsideMode={bedsideMode}
                 itemSeverities={analysis.itemSeverities}
                 canUndo={canUndo}
                 canRedo={canRedo}
@@ -390,6 +428,8 @@ export function HudOverlay({
                 onToggleLock={onToggleLockFurniture}
                 onToggleConstrainToWalls={onToggleConstrainToWalls}
                 onToggleAwning={onToggleAwning}
+                onToggleLighting={onToggleLighting}
+                onToggleBedsideMode={onToggleBedsideMode}
                 onSliderStart={onSliderStart}
                 onSliderEnd={onSliderEnd}
                 onSetOffset={onSetFurnitureOffset}
@@ -443,6 +483,8 @@ export function HudOverlay({
           activeBedroomPreset={activeBedroomPreset}
           constrainToWalls={constrainToWalls}
           awningOpen={awningOpen}
+          lightingMode={lightingMode}
+          bedsideMode={bedsideMode}
           itemSeverities={analysis.itemSeverities}
           canUndo={canUndo}
           canRedo={canRedo}
@@ -451,6 +493,8 @@ export function HudOverlay({
           onToggleLock={onToggleLockFurniture}
           onToggleConstrainToWalls={onToggleConstrainToWalls}
           onToggleAwning={onToggleAwning}
+          onToggleLighting={onToggleLighting}
+          onToggleBedsideMode={onToggleBedsideMode}
           onSliderStart={onSliderStart}
           onSliderEnd={onSliderEnd}
           onSetOffset={onSetFurnitureOffset}

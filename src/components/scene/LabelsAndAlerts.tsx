@@ -9,6 +9,7 @@ import {
   getNearestObstacleMeasurement,
   getTransformedItemRect,
   type ApartmentAnalysis,
+  type BedsideMode,
   type EditableFurnitureId,
   type FurnitureOverrides,
   type RoomId,
@@ -19,6 +20,7 @@ interface LabelsAndAlertsProps {
   activeRoom: RoomId;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
+  bedsideMode: BedsideMode;
   overrides: FurnitureOverrides;
   analysis: ApartmentAnalysis;
   editMode: boolean;
@@ -33,17 +35,19 @@ function LiveDimensionLine({
   selectedId,
   wardrobeWidthCm,
   wardrobeDepthCm,
+  bedsideMode,
   overrides,
 }: {
   selectedId: EditableFurnitureId;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
+  bedsideMode: BedsideMode;
   overrides: FurnitureOverrides;
 }) {
   const measurement = useMemo(
     () =>
-      getNearestObstacleMeasurement(selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides),
-    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides]
+      getNearestObstacleMeasurement(selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode),
+    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode]
   );
 
   const lineObj = useMemo(() => {
@@ -113,6 +117,7 @@ export function LabelsAndAlerts({
   activeRoom,
   wardrobeWidthCm,
   wardrobeDepthCm,
+  bedsideMode,
   overrides,
   analysis,
   editMode,
@@ -151,6 +156,7 @@ export function LabelsAndAlerts({
           selectedId={selectedFurnitureId}
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
+          bedsideMode={bedsideMode}
           overrides={overrides}
         />
       )}

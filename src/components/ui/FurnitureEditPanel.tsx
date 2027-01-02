@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
+  BedDouble,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   Lock,
+  Moon,
   MoreHorizontal,
   Redo2,
   RotateCcw,
   RotateCw,
   Shield,
   Sun,
+  Umbrella,
   Undo2,
   Unlock,
   Upload,
@@ -23,10 +26,12 @@ import {
   getNearestObstacleMeasurement,
   isFurnitureLocked,
   type BedroomLayoutPresetId,
+  type BedsideMode,
   type CheckSeverity,
   type EditableFurnitureId,
   type FurnitureOverrides,
   type FurnitureRoomId,
+  type LightingMode,
 } from '../../data/floorplan';
 
 interface FurnitureEditPanelProps {
@@ -37,6 +42,8 @@ interface FurnitureEditPanelProps {
   activeBedroomPreset: BedroomLayoutPresetId | null;
   constrainToWalls: boolean;
   awningOpen: boolean;
+  lightingMode: LightingMode;
+  bedsideMode: BedsideMode;
   itemSeverities: Record<EditableFurnitureId, CheckSeverity>;
   canUndo: boolean;
   canRedo: boolean;
@@ -45,6 +52,8 @@ interface FurnitureEditPanelProps {
   onToggleLock: (id: EditableFurnitureId) => void;
   onToggleConstrainToWalls: () => void;
   onToggleAwning: () => void;
+  onToggleLighting: () => void;
+  onToggleBedsideMode: () => void;
   onSliderStart: () => void;
   onSliderEnd: () => void;
   onSetOffset: (id: EditableFurnitureId, axis: 'x' | 'z', valueCm: number) => void;
@@ -68,6 +77,8 @@ export function FurnitureEditPanel({
   activeBedroomPreset,
   constrainToWalls,
   awningOpen,
+  lightingMode,
+  bedsideMode,
   itemSeverities,
   canUndo,
   canRedo,
@@ -76,6 +87,8 @@ export function FurnitureEditPanel({
   onToggleLock,
   onToggleConstrainToWalls,
   onToggleAwning,
+  onToggleLighting,
+  onToggleBedsideMode,
   onSliderStart,
   onSliderEnd,
   onSetOffset,
@@ -118,8 +131,8 @@ export function FurnitureEditPanel({
   const sev = itemSeverities[selectedId];
 
   const nearest = useMemo(
-    () => getNearestObstacleMeasurement(selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides),
-    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides]
+    () => getNearestObstacleMeasurement(selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode),
+    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode]
   );
 
   const nudgeAxis = (delta: number) => {
@@ -348,13 +361,37 @@ export function FurnitureEditPanel({
               </>
             )}
 
+            {meta.roomId === 'camera' && (
+              <button
+                id="btn-toggle-bedside"
+                type="button"
+                className={`edit-pill-tag ${bedsideMode === 'nightstands' ? 'is-active' : ''}`}
+                onClick={onToggleBedsideMode}
+                aria-pressed={bedsideMode === 'nightstands'}
+              >
+                <BedDouble size={11} />
+                <span>{bedsideMode === 'nightstands' ? 'Comodini' : 'Mensole'}</span>
+              </button>
+            )}
+
+            <button
+              id="btn-pill-toggle-lighting"
+              type="button"
+              className={`edit-pill-tag ${lightingMode === 'evening' ? 'is-active' : ''}`}
+              onClick={onToggleLighting}
+              aria-pressed={lightingMode === 'evening'}
+            >
+              {lightingMode === 'evening' ? <Moon size={11} /> : <Sun size={11} />}
+              <span>{lightingMode === 'evening' ? 'Sera' : 'Giorno'}</span>
+            </button>
+
             <button
               id="btn-toggle-awning"
               type="button"
               className={`edit-pill-tag ${awningOpen ? 'is-active' : ''}`}
               onClick={onToggleAwning}
             >
-              <Sun size={11} />
+              <Umbrella size={11} />
               <span>Tendone</span>
             </button>
 
@@ -473,7 +510,7 @@ export function FurnitureEditPanel({
           onClick={onToggleAwning}
           aria-pressed={awningOpen}
         >
-          <Sun size={12} />
+          <Umbrella size={12} />
           <span>Tendone {awningOpen ? 'ON' : 'OFF'}</span>
         </button>
       </div>
@@ -499,20 +536,44 @@ export function FurnitureEditPanel({
       </div>
 
       {meta.roomId === 'camera' && (
-        <div className="edit-preset-grid">
-          {BEDROOM_LAYOUT_PRESETS.map((preset) => (
+        <>
+          <div className="edit-preset-grid">
+            {BEDROOM_LAYOUT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                id={`btn-preset-${preset.id}`}
+                type="button"
+                className={`edit-preset-btn ${activeBedroomPreset === preset.id ? 'is-active' : ''}`}
+                onClick={() => onApplyBedroomPreset(preset.id)}
+                title={preset.description}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <div className="edit-toggles-row">
             <button
-              key={preset.id}
-              id={`btn-preset-${preset.id}`}
+              id="btn-toggle-bedside"
               type="button"
-              className={`edit-preset-btn ${activeBedroomPreset === preset.id ? 'is-active' : ''}`}
-              onClick={() => onApplyBedroomPreset(preset.id)}
-              title={preset.description}
+              className={`edit-mini-toggle ${bedsideMode === 'nightstands' ? 'is-active' : ''}`}
+              onClick={onToggleBedsideMode}
+              aria-pressed={bedsideMode === 'nightstands'}
             >
-              {preset.label}
+              <BedDouble size={12} />
+              <span>{bedsideMode === 'nightstands' ? 'Comodini bassi' : 'Mensole sospese'}</span>
             </button>
-          ))}
-        </div>
+            <button
+              id="btn-rail-toggle-lighting"
+              type="button"
+              className={`edit-mini-toggle ${lightingMode === 'evening' ? 'is-active' : ''}`}
+              onClick={onToggleLighting}
+              aria-pressed={lightingMode === 'evening'}
+            >
+              {lightingMode === 'evening' ? <Moon size={12} /> : <Sun size={12} />}
+              <span>{lightingMode === 'evening' ? 'Sera' : 'Giorno'}</span>
+            </button>
+          </div>
+        </>
       )}
 
       <div className="edit-telemetry">

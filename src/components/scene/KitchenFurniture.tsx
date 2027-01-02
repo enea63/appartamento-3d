@@ -5,17 +5,21 @@ import {
   type CheckSeverity,
   type EditableFurnitureId,
   type FurnitureOverrides,
+  type LightingMode,
 } from '../../data/floorplan';
 import { BoxCm } from './BoxCm';
 import { EditableFurnitureGroup } from './EditableFurnitureGroup';
 
 interface KitchenFurnitureProps {
   editMode: boolean;
+  allowLongPress: boolean;
+  lightingMode: LightingMode;
   selectedId: EditableFurnitureId | null;
   overrides: FurnitureOverrides;
   itemSeverities: Record<EditableFurnitureId, CheckSeverity>;
   onSelectItem: (id: EditableFurnitureId) => void;
   onDragStart: (id: EditableFurnitureId) => void;
+  onLongPressActivate: (id: EditableFurnitureId) => void;
   onDragMove: (id: EditableFurnitureId, dxCm: number, dzCm: number) => void;
   onDragEnd: () => void;
 }
@@ -27,11 +31,14 @@ interface KitchenFurnitureProps {
  */
 export function KitchenFurniture({
   editMode,
+  allowLongPress,
+  lightingMode,
   selectedId,
   overrides,
   itemSeverities,
   onSelectItem,
   onDragStart,
+  onLongPressActivate,
   onDragMove,
   onDragEnd,
 }: KitchenFurnitureProps) {
@@ -66,6 +73,8 @@ export function KitchenFurniture({
         severity={itemSeverities.linearKitchen}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
+        onLongPressActivate={onLongPressActivate}
+        allowLongPress={allowLongPress}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
@@ -170,6 +179,17 @@ export function KitchenFurniture({
             </group>
           );
         })}
+
+        {/* Striscia LED calda sottopensile (3200K) valorizzata in modalità Sera */}
+        <mesh position={[(runX + depth - 24 + 0.8) * 0.01, (wallBottom - 2.3) * 0.01, (62 + 109) * 0.01]}>
+          <boxGeometry args={[0.016, 0.006, 2.18]} />
+          <meshStandardMaterial
+            color={lightingMode === 'evening' ? '#ffe0b0' : '#ebe3d5'}
+            emissive="#ffc478"
+            emissiveIntensity={lightingMode === 'evening' ? 2.4 : 0.35}
+            roughness={0.35}
+          />
+        </mesh>
       </EditableFurnitureGroup>
 
       {/* FRIGORIFERO libero lato sinistro (Ovest) — modificabile */}
@@ -184,6 +204,8 @@ export function KitchenFurniture({
         severity={itemSeverities.fridge}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
+        onLongPressActivate={onLongPressActivate}
+        allowLongPress={allowLongPress}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
@@ -205,6 +227,8 @@ export function KitchenFurniture({
         severity={itemSeverities.table}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
+        onLongPressActivate={onLongPressActivate}
+        allowLongPress={allowLongPress}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >

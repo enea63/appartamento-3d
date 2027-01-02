@@ -7,6 +7,7 @@ import {
   WALL_COLLIDERS,
   cmToM,
   getWalkFurnitureObstacles,
+  type BedsideMode,
   type FurnitureOverrides,
   type Rect2D,
   type WalkPresetId,
@@ -23,6 +24,7 @@ interface FirstPersonControllerProps {
   presetNonce: number;
   walkFov: number;
   passthrough: boolean;
+  bedsideMode: BedsideMode;
   walkInputRef: MutableRefObject<WalkInput>;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
@@ -50,6 +52,7 @@ export function FirstPersonController({
   presetNonce,
   walkFov,
   passthrough,
+  bedsideMode,
   walkInputRef,
   wardrobeWidthCm,
   wardrobeDepthCm,
@@ -182,7 +185,7 @@ export function FirstPersonController({
         const r = WALK_CONFIG.radiusCm;
         const obstacles: Rect2D[] = [
           ...WALL_COLLIDERS,
-          ...getWalkFurnitureObstacles(wardrobeWidthCm, wardrobeDepthCm, overrides),
+          ...getWalkFurnitureObstacles(wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode),
         ];
 
         const collidesAt = (cx: number, cz: number) =>

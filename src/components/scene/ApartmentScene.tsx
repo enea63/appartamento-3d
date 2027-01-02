@@ -8,8 +8,10 @@ import {
   CAMERA_PRESETS,
   cmToM,
   type ApartmentAnalysis,
+  type BedsideMode,
   type EditableFurnitureId,
   type FurnitureOverrides,
+  type LightingMode,
   type RoomId,
   type ViewMode,
   type WalkPresetId,
@@ -19,6 +21,7 @@ import { Structure } from './Structure';
 import { KitchenFurniture } from './KitchenFurniture';
 import { BathroomFurniture } from './BathroomFurniture';
 import { BedroomFurniture } from './BedroomFurniture';
+import { ElectricalFixtures } from './ElectricalFixtures';
 import { LabelsAndAlerts } from './LabelsAndAlerts';
 import { FirstPersonController, type WalkInput } from './FirstPersonController';
 
@@ -28,6 +31,8 @@ interface ApartmentSceneProps {
   wallMode: WallMode;
   showLabels: boolean;
   awningOpen: boolean;
+  lightingMode: LightingMode;
+  bedsideMode: BedsideMode;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   analysis: ApartmentAnalysis;
@@ -44,12 +49,13 @@ interface ApartmentSceneProps {
   onSelectRoom: (room: RoomId) => void;
   onSelectFurniture: (id: EditableFurnitureId) => void;
   onDragStart: (id: EditableFurnitureId) => void;
+  onLongPressActivate: (id: EditableFurnitureId) => void;
   onDragMove: (id: EditableFurnitureId, dxCm: number, dzCm: number) => void;
   onDragEnd: () => void;
 }
 
 /** Environment map procedurale leggera via RoomEnvironment per riflessi realistici su specchi, vetri e metalli */
-function StudioEnvironment() {
+function StudioEnvironment({ lightingMode }: { lightingMode: LightingMode }) {
   const { gl, scene } = useThree();
 
   useEffect(() => {
@@ -57,9 +63,6 @@ function StudioEnvironment() {
     const roomEnv = new RoomEnvironment();
     const envTarget = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
-    if ('environmentIntensity' in scene) {
-      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.45;
-    }
     roomEnv.dispose();
     pmrem.dispose();
 
@@ -68,6 +71,13 @@ function StudioEnvironment() {
       envTarget.dispose();
     };
   }, [gl, scene]);
+
+  useEffect(() => {
+    if ('environmentIntensity' in scene) {
+      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity =
+        lightingMode === 'evening' ? 0.18 : 0.45;
+    }
+  }, [scene, lightingMode]);
 
   return null;
 }
@@ -172,6 +182,8 @@ export function ApartmentScene({
   wallMode,
   showLabels,
   awningOpen,
+  lightingMode,
+  bedsideMode,
   wardrobeWidthCm,
   wardrobeDepthCm,
   analysis,
@@ -188,11 +200,15 @@ export function ApartmentScene({
   onSelectRoom,
   onSelectFurniture,
   onDragStart,
+  onLongPressActivate,
   onDragMove,
   onDragEnd,
 }: ApartmentSceneProps) {
   const [contextLost, setContextLost] = useState(false);
   const effectiveWallMode: WallMode = viewMode === 'walk' ? 'full' : wallMode;
+  const isEvening = lightingMode === 'evening';
+  const allowLongPress = viewMode === 'orbit';
+  const bgHex = isEvening ? '#171a22' : '#eae5dc';
 
   return (
     <div className="canvas-layer">
@@ -204,7 +220,7 @@ export function ApartmentScene({
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.03,
+          toneMappingExposure: isEvening ? 1.08 : 1.03,
         }}
         onCreated={({ gl }) => {
           const dom = gl.domElement;
@@ -219,17 +235,23 @@ export function ApartmentScene({
           dom.addEventListener('webglcontextrestored', handleRestored, false);
         }}
       >
-        <color attach="background" args={['#eae5dc']} />
-        <fog attach="fog" args={['#eae5dc', 26, 54]} />
+        <color attach="background" args={[bgHex]} />
+        <fog attach="fog" args={[bgHex, 26, 54]} />
 
-        <StudioEnvironment />
+        <StudioEnvironment lightingMode={lightingMode} />
 
-        {/* Illuminazione cinematografica morbida da studio architettonico */}
-        <hemisphereLight args={['#fffdf8', '#c8beb0', viewMode === 'walk' ? 1.1 : 0.86]} />
+        {/* Illuminazione Giorno / Sera (3000K-3500K in Sera) */}
+        <hemisphereLight
+          args={
+            isEvening
+              ? ['#3b4968', '#261e19', viewMode === 'walk' ? 0.34 : 0.28]
+              : ['#fffdf8', '#c8beb0', viewMode === 'walk' ? 1.1 : 0.86]
+          }
+        />
         <directionalLight
           position={[8.2, 13.8, 7.2]}
-          intensity={1.45}
-          color="#fff7e8"
+          intensity={isEvening ? 0.26 : 1.45}
+          color={isEvening ? '#8ea5cc' : '#fff7e8'}
           castShadow
           shadow-mapSize={[1536, 1536]}
           shadow-camera-left={-7.5}
@@ -241,27 +263,81 @@ export function ApartmentScene({
           shadow-bias={-0.0003}
           shadow-normalBias={0.02}
         />
-        {/* Luce naturale morbida dalla finestra Nord */}
-        <directionalLight position={[4.5, 4.2, -9.5]} intensity={0.62} color="#e5f0ff" />
-        {/* Rimbalzo caldo interno laterale */}
-        <directionalLight position={[-6.5, 6.5, 3.5]} intensity={0.34} color="#f8ede0" />
+        {/* Luce naturale finestra Nord (lunare tenue in Sera) */}
+        <directionalLight
+          position={[4.5, 4.2, -9.5]}
+          intensity={isEvening ? 0.14 : 0.62}
+          color={isEvening ? '#6d88ba' : '#e5f0ff'}
+        />
+        {/* Rimbalzo caldo interno */}
+        <directionalLight
+          position={[-6.5, 6.5, 3.5]}
+          intensity={isEvening ? 0.12 : 0.34}
+          color={isEvening ? '#52443a' : '#f8ede0'}
+        />
 
-        {viewMode === 'walk' && (
+        {/* Luci calde interne ~3000K-3300K (attive in Sera e potenziate in Walk) */}
+        {(isEvening || viewMode === 'walk') && (
           <>
-            <pointLight position={[1.3, 2.35, 1.5]} intensity={0.85} distance={7} color="#fff6e6" />
-            <pointLight position={[3.6, 2.35, 1.3]} intensity={0.85} distance={6} color="#f5f8fc" />
-            <pointLight position={[6.5, 2.35, 1.5]} intensity={0.95} distance={8} color="#fff6e8" />
+            {/* Retroilluminazione testiera letto (3000K) */}
+            <pointLight
+              position={[cmToM(808 + (overrides.bed?.dxCm ?? 0)), cmToM(114), cmToM(161 + (overrides.bed?.dzCm ?? 0))]}
+              intensity={isEvening ? 2.6 : 0.55}
+              distance={5.5}
+              decay={2}
+              color="#ffae5a"
+            />
+            {/* Scrivania PC (zona monitor e tastiera) */}
+            <pointLight
+              position={[cmToM(560), cmToM(132), cmToM(-45)]}
+              intensity={isEvening ? 2.0 : 0.45}
+              distance={5.0}
+              decay={2}
+              color="#ffd69e"
+            />
+            {/* Cucina lineare (sottopensile calda) */}
+            <pointLight
+              position={[cmToM(188), cmToM(178), cmToM(168)]}
+              intensity={isEvening ? 3.2 : 0.85}
+              distance={6.8}
+              decay={2}
+              color="#ffdca8"
+            />
+            {/* Bagno */}
+            <pointLight
+              position={[cmToM(352), cmToM(210), cmToM(120)]}
+              intensity={isEvening ? 2.6 : 0.8}
+              distance={5.8}
+              decay={2}
+              color="#fff0d6"
+            />
+            {/* Disimpegno / ingresso */}
+            <pointLight
+              position={[cmToM(364), cmToM(215), cmToM(325)]}
+              intensity={isEvening ? 2.1 : 0.45}
+              distance={5.2}
+              decay={2}
+              color="#ffe2b5"
+            />
+            {/* Camera luce diffusa calda di complemento */}
+            <pointLight
+              position={[cmToM(640), cmToM(220), cmToM(165)]}
+              intensity={isEvening ? 2.2 : 0.75}
+              distance={7.5}
+              decay={2}
+              color="#ffdfae"
+            />
           </>
         )}
 
         <ContactShadows
           position={[cmToM(405), cmToM(-18.1), cmToM(118)]}
-          opacity={0.36}
+          opacity={isEvening ? 0.55 : 0.36}
           scale={20}
           blur={2.4}
           far={4.2}
           resolution={256}
-          color="#352f27"
+          color={isEvening ? '#090b10' : '#352f27'}
         />
 
         <Structure
@@ -279,35 +355,46 @@ export function ApartmentScene({
           onSelectRoom={onSelectRoom}
         />
 
+        <ElectricalFixtures wallMode={effectiveWallMode} lightingMode={lightingMode} />
+
         <KitchenFurniture
           editMode={editMode && viewMode === 'orbit'}
+          allowLongPress={allowLongPress}
+          lightingMode={lightingMode}
           selectedId={selectedFurnitureId}
           overrides={overrides}
           itemSeverities={analysis.itemSeverities}
           onSelectItem={onSelectFurniture}
           onDragStart={onDragStart}
+          onLongPressActivate={onLongPressActivate}
           onDragMove={onDragMove}
           onDragEnd={onDragEnd}
         />
         <BathroomFurniture
           editMode={editMode && viewMode === 'orbit'}
+          allowLongPress={allowLongPress}
           selectedId={selectedFurnitureId}
           overrides={overrides}
           itemSeverities={analysis.itemSeverities}
           onSelectItem={onSelectFurniture}
           onDragStart={onDragStart}
+          onLongPressActivate={onLongPressActivate}
           onDragMove={onDragMove}
           onDragEnd={onDragEnd}
         />
         <BedroomFurniture
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
+          bedsideMode={bedsideMode}
+          lightingMode={lightingMode}
+          allowLongPress={allowLongPress}
           analysis={analysis}
           editMode={editMode && viewMode === 'orbit'}
           selectedId={selectedFurnitureId}
           overrides={overrides}
           onSelectItem={onSelectFurniture}
           onDragStart={onDragStart}
+          onLongPressActivate={onLongPressActivate}
           onDragMove={onDragMove}
           onDragEnd={onDragEnd}
         />
@@ -317,6 +404,7 @@ export function ApartmentScene({
           activeRoom={activeRoom}
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
+          bedsideMode={bedsideMode}
           overrides={overrides}
           analysis={analysis}
           editMode={editMode && viewMode === 'orbit'}
@@ -337,6 +425,7 @@ export function ApartmentScene({
             presetNonce={walkNonce}
             walkFov={walkFov}
             passthrough={walkPassthrough}
+            bedsideMode={bedsideMode}
             walkInputRef={walkInputRef}
             wardrobeWidthCm={wardrobeWidthCm}
             wardrobeDepthCm={wardrobeDepthCm}

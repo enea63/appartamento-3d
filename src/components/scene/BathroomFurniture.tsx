@@ -14,11 +14,13 @@ import { EditableFurnitureGroup } from './EditableFurnitureGroup';
 
 interface BathroomFurnitureProps {
   editMode: boolean;
+  allowLongPress: boolean;
   selectedId: EditableFurnitureId | null;
   overrides: FurnitureOverrides;
   itemSeverities: Record<EditableFurnitureId, CheckSeverity>;
   onSelectItem: (id: EditableFurnitureId) => void;
   onDragStart: (id: EditableFurnitureId) => void;
+  onLongPressActivate: (id: EditableFurnitureId) => void;
   onDragMove: (id: EditableFurnitureId, dxCm: number, dzCm: number) => void;
   onDragEnd: () => void;
 }
@@ -34,11 +36,13 @@ interface BathroomFurnitureProps {
  */
 export function BathroomFurniture({
   editMode,
+  allowLongPress,
   selectedId,
   overrides,
   itemSeverities,
   onSelectItem,
   onDragStart,
+  onLongPressActivate,
   onDragMove,
   onDragEnd,
 }: BathroomFurnitureProps) {
@@ -113,6 +117,8 @@ export function BathroomFurniture({
         severity={itemSeverities.washer}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
+        onLongPressActivate={onLongPressActivate}
+        allowLongPress={allowLongPress}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
@@ -168,6 +174,8 @@ export function BathroomFurniture({
         severity={itemSeverities.sink}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
+        onLongPressActivate={onLongPressActivate}
+        allowLongPress={allowLongPress}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
@@ -204,6 +212,8 @@ export function BathroomFurniture({
         severity={itemSeverities.wc}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
+        onLongPressActivate={onLongPressActivate}
+        allowLongPress={allowLongPress}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
@@ -224,6 +234,8 @@ export function BathroomFurniture({
         severity={itemSeverities.bidet}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
+        onLongPressActivate={onLongPressActivate}
+        allowLongPress={allowLongPress}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
@@ -266,6 +278,8 @@ export function BathroomFurniture({
         severity={itemSeverities.shower}
         onSelect={onSelectItem}
         onDragStart={onDragStart}
+        onLongPressActivate={onLongPressActivate}
+        allowLongPress={allowLongPress}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >

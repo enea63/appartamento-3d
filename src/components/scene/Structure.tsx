@@ -340,8 +340,8 @@ export function Structure({
   disableRoomClick = false,
   onSelectRoom,
 }: StructureProps) {
-  const oakTex = useMemo(() => createParquetTextures('#cda87c'), []);
-  const kitchenOakTex = useMemo(() => createParquetTextures('#d2b289'), []);
+  const oakTex = useMemo(() => createParquetTextures('#7d4d2d'), []);
+  const kitchenOakTex = useMemo(() => createParquetTextures('#825130'), []);
   const bathFloorTex = useMemo(
     () => createStoneTileTextures(['#c7bbaa', '#bfb2a0', '#cfc4b4'], '#9d9283', 3, 3, 2, 2.8, 33),
     []
@@ -672,15 +672,15 @@ export function Structure({
           <meshStandardMaterial
             map={kitchenOakTex.map}
             bumpMap={kitchenOakTex.bumpMap}
-            bumpScale={0.0025}
-            color={makeFloorHighlight('cucina', '#f7f1e7')}
-            roughness={0.48}
+            bumpScale={0.0032}
+            color={makeFloorHighlight('cucina', '#ffffff')}
+            roughness={0.44}
           />
         </mesh>
       ))}
       <mesh position={[cmToM(275), cmToM(0.8), cmToM(322.5)]} receiveShadow>
         <boxGeometry args={[cmToM(10), cmToM(1.6), cmToM(81)]} />
-        <meshStandardMaterial map={kitchenOakTex.map} color="#efe7da" roughness={0.5} />
+        <meshStandardMaterial map={kitchenOakTex.map} color="#f5f0ea" roughness={0.46} />
       </mesh>
 
       <mesh
@@ -707,9 +707,9 @@ export function Structure({
         <meshStandardMaterial
           map={oakTex.map}
           bumpMap={oakTex.bumpMap}
-          bumpScale={0.0025}
-          color={makeFloorHighlight('disimpegno', '#f6efe4')}
-          roughness={0.48}
+          bumpScale={0.0032}
+          color={makeFloorHighlight('disimpegno', '#ffffff')}
+          roughness={0.44}
         />
       </mesh>
 
@@ -724,15 +724,15 @@ export function Structure({
           <meshStandardMaterial
             map={oakTex.map}
             bumpMap={oakTex.bumpMap}
-            bumpScale={0.0025}
-            color={makeFloorHighlight('camera', '#f5ecdf')}
-            roughness={0.46}
+            bumpScale={0.0032}
+            color={makeFloorHighlight('camera', '#ffffff')}
+            roughness={0.42}
           />
         </mesh>
       ))}
       <mesh position={[cmToM(453), cmToM(0.8), cmToM(323)]} receiveShadow>
         <boxGeometry args={[cmToM(10), cmToM(1.6), cmToM(80)]} />
-        <meshStandardMaterial map={oakTex.map} color="#efe5d8" roughness={0.48} />
+        <meshStandardMaterial map={oakTex.map} color="#f5f0ea" roughness={0.44} />
       </mesh>
 
       {/* ================================================================= */}
@@ -961,6 +961,70 @@ export function Structure({
           <BoxCm x={448} y={wallH} z={0} w={intT} h={1.8} d={283} color={wallTopColor} castShadow={false} />
           <BoxCm x={LOAD_BEARING_PILLAR.x} y={wallH} z={LOAD_BEARING_PILLAR.z} w={LOAD_BEARING_PILLAR.w} h={1.8} d={LOAD_BEARING_PILLAR.d} color="#34373c" castShadow={false} />
           <BoxCm x={camera.sePillar.x} y={wallH} z={camera.sePillar.z} w={camera.sePillar.w} h={1.8} d={camera.sePillar.d} color="#34373c" castShadow={false} />
+        </group>
+      )}
+
+      {/* Pianta in vaso sul balcone (angolo NW, libera da caldaia e portafinestra) */}
+      {showOpenings && (
+        <group position={[cmToM(-2), cmToM(1.6), cmToM(-128)]}>
+          {/* Vaso in terracotta scura / antracite */}
+          <mesh position={[0, cmToM(14), 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[cmToM(13), cmToM(10), cmToM(28), 16]} />
+            <meshStandardMaterial color="#8c5a44" roughness={0.82} />
+          </mesh>
+          <mesh position={[0, cmToM(27.5), 0]}>
+            <cylinderGeometry args={[cmToM(11.8), cmToM(11.8), cmToM(1.5), 14]} />
+            <meshStandardMaterial color="#3a2d24" roughness={0.95} />
+          </mesh>
+          {/* Fusto e chioma fogliame essenziale */}
+          {[
+            [0, 39, 0, 0.085, '#3d6342'],
+            [-6, 44, 5, 0.068, '#4c754d'],
+            [7, 46, -4, 0.072, '#355739'],
+            [3, 52, 6, 0.062, '#588255'],
+          ].map(([fx, fy, fz, rad, col], i) => (
+            <mesh
+              key={i}
+              position={[cmToM(fx as number), cmToM(fy as number), cmToM(fz as number)]}
+              castShadow
+            >
+              <dodecahedronGeometry args={[rad as number, 0]} />
+              <meshStandardMaterial color={col as string} roughness={0.78} />
+            </mesh>
+          ))}
+        </group>
+      )}
+
+      {/* Quadri minimali con cornice nero opaco (sopra divano su parete Ovest e sopra testiera in modalità Intere) */}
+      {showWallCladding && (
+        <group>
+          {/* Dittico minimale sopra divano (visibile in Sezione e Intere) */}
+          {[
+            { z: 86, accent: '#c45a3d', shape: '#22252b' },
+            { z: 146, accent: '#23596d', shape: '#d69e3a' },
+          ].map((art, i) => {
+            const artY = wallMode === 'full' ? 116 : 84;
+            const artH = wallMode === 'full' ? 48 : 34;
+            const artW = 38;
+            return (
+              <group key={`sofa-art-${i}`}>
+                <BoxCm x={458.4} y={artY} z={art.z} w={1.8} h={artH} d={artW} color="#17191d" roughness={0.34} metalness={0.45} castShadow={false} />
+                <BoxCm x={460.0} y={artY + 2.5} z={art.z + 2.5} w={0.6} h={artH - 5} d={artW - 5} color="#f2ece0" roughness={0.92} castShadow={false} />
+                <BoxCm x={460.4} y={artY + 7} z={art.z + 7} w={0.4} h={artH - 16} d={artW * 0.42} color={art.accent} roughness={0.86} castShadow={false} />
+                <BoxCm x={460.5} y={artY + 12} z={art.z + 18} w={0.4} h={artH * 0.36} d={artW * 0.34} color={art.shape} roughness={0.84} castShadow={false} />
+              </group>
+            );
+          })}
+
+          {/* Quadro orizzontale minimale sopra la testiera del letto (solo pareti intere / Walk) */}
+          {showFullLintels && (
+            <group>
+              <BoxCm x={821.1} y={126} z={118} w={1.8} h={52} d={88} color="#17191d" roughness={0.34} metalness={0.45} castShadow={false} />
+              <BoxCm x={820.6} y={129} z={121} w={0.6} h={46} d={82} color="#efe8da" roughness={0.92} castShadow={false} />
+              <BoxCm x={820.2} y={136} z={131} w={0.4} h={30} d={32} color="#c45a3d" roughness={0.88} castShadow={false} />
+              <BoxCm x={820.2} y={142} z={166} w={0.4} h={20} d={26} color="#26292f" roughness={0.84} castShadow={false} />
+            </group>
+          )}
         </group>
       )}
 

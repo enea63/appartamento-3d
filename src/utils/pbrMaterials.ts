@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 
 /**
- * Libreria procedurale PBR condivisa e leggera (zero asset esterni, caching + disposal):
- * - Lastre pietra beige/tortora satinate + fascia centrale a listelli/muretto sfalsati (replica 106629.jpg)
- * - Parquet rovere naturale (color + bump)
- * - Gres porcellanato bagno e cotto/gres balcone (color + bump)
- * - Micro-bump intonaco murario (elimina effetto plastica sulle pareti opache)
- * - Micro-bump tessuto bouclé/lino per letto e divano
- * - Telo tendone parasole rigato sabbia/avorio
+ * Libreria procedurale PBR condivisa (zero asset esterni, caching + disposal):
+ * - Parquet/gres effetto legno CASTAGNO caldo e profondo (color + bump)
+ * - Lastre pietra beige/tortora + fascia centrale a listelli/muretto sfalsati (106629.jpg)
+ * - Gres balcone, intonaco opaco, tessuto bouclé/lino
+ * - Tappeto materico essenziale per Camera
+ * - Coste volumi MANGA raggruppati per 8 serie reali riconoscibili
+ * - Texture glow morbido per LED caldo dietro la testiera letto
  */
 
 function seededRand(seed: number): () => number {
@@ -24,7 +24,8 @@ export interface TexturePair {
   bumpMap: THREE.CanvasTexture;
 }
 
-export function createParquetTextures(baseHex = '#cca87e'): TexturePair {
+/** Parquet/gres effetto legno CASTAGNO caldo e profondo con venature e fughe */
+export function createParquetTextures(baseHex = '#7d4d2d'): TexturePair {
   const cColor = document.createElement('canvas');
   cColor.width = 512;
   cColor.height = 512;
@@ -46,29 +47,35 @@ export function createParquetTextures(baseHex = '#cca87e'): TexturePair {
   const planks = 8;
   const plankH = 512 / planks;
   for (let i = 0; i < planks; i++) {
-    const shade = Math.round((rnd() - 0.5) * 18);
-    ctx.fillStyle = `rgb(${rBase + shade}, ${gBase + shade}, ${bBase + shade})`;
+    const shade = Math.round((rnd() - 0.5) * 24);
+    const r = Math.max(0, Math.min(255, rBase + shade));
+    const g = Math.max(0, Math.min(255, gBase + Math.round(shade * 0.72)));
+    const b = Math.max(0, Math.min(255, bBase + Math.round(shade * 0.52)));
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     ctx.fillRect(0, i * plankH, 512, plankH);
 
-    // Venature sottili legno rovere
-    for (let g = 0; g < 14; g++) {
-      const gy = i * plankH + 3 + (g * (plankH - 6)) / 14;
-      const alpha = 0.05 + rnd() * 0.1;
-      ctx.strokeStyle = rnd() > 0.35 ? `rgba(105, 76, 46, ${alpha})` : `rgba(240, 224, 198, ${alpha * 0.7})`;
-      ctx.lineWidth = 0.8 + rnd() * 1.1;
+    // Venature castagno profonde e riflessi ambrati
+    for (let k = 0; k < 18; k++) {
+      const gy = i * plankH + 2 + (k * (plankH - 4)) / 18;
+      const alpha = 0.08 + rnd() * 0.14;
+      ctx.strokeStyle =
+        rnd() > 0.3
+          ? `rgba(42, 22, 10, ${alpha})`
+          : `rgba(176, 122, 74, ${alpha * 0.65})`;
+      ctx.lineWidth = 0.8 + rnd() * 1.3;
       ctx.beginPath();
       ctx.moveTo(0, gy);
       ctx.bezierCurveTo(
         170,
-        gy + (rnd() - 0.5) * 7,
+        gy + (rnd() - 0.5) * 8,
         340,
-        gy + (rnd() - 0.5) * 7,
+        gy + (rnd() - 0.5) * 8,
         512,
         gy
       );
       ctx.stroke();
 
-      bCtx.strokeStyle = `rgba(150, 150, 150, ${alpha + 0.08})`;
+      bCtx.strokeStyle = `rgba(140, 140, 140, ${alpha + 0.08})`;
       bCtx.lineWidth = 1;
       bCtx.beginPath();
       bCtx.moveTo(0, gy);
@@ -76,15 +83,15 @@ export function createParquetTextures(baseHex = '#cca87e'): TexturePair {
       bCtx.stroke();
     }
 
-    // Fuga orizzontale e giunto di testa sfalsato
+    // Fughe scure e giunto di testa sfalsato
     const jointX = Math.floor(((i * 193) % 410) + 38);
-    ctx.fillStyle = 'rgba(72, 52, 34, 0.36)';
-    ctx.fillRect(0, i * plankH, 512, 1.8);
-    ctx.fillRect(jointX, i * plankH, 1.8, plankH);
+    ctx.fillStyle = 'rgba(34, 18, 8, 0.58)';
+    ctx.fillRect(0, i * plankH, 512, 2);
+    ctx.fillRect(jointX, i * plankH, 2, plankH);
 
-    bCtx.fillStyle = '#404040';
-    bCtx.fillRect(0, i * plankH, 512, 2);
-    bCtx.fillRect(jointX, i * plankH, 2, plankH);
+    bCtx.fillStyle = '#323232';
+    bCtx.fillRect(0, i * plankH, 512, 2.2);
+    bCtx.fillRect(jointX, i * plankH, 2.2, plankH);
   }
 
   const map = new THREE.CanvasTexture(cColor);
@@ -136,15 +143,13 @@ export function createStoneTileTextures(
       const tw = cellW - grout;
       const th = cellH - grout;
 
-      const base = baseColors[Math.floor(rnd() * baseColors.length)];
-      ctx.fillStyle = base;
+      ctx.fillStyle = baseColors[Math.floor(rnd() * baseColors.length)];
       ctx.fillRect(tx, ty, tw, th);
 
       const bumpVal = 192 + Math.round((rnd() - 0.5) * 18);
       bCtx.fillStyle = `rgb(${bumpVal},${bumpVal},${bumpVal})`;
       bCtx.fillRect(tx, ty, tw, th);
 
-      // Nuvolatura minerale travertino/pietra satinata
       for (let k = 0; k < 24; k++) {
         const vx = tx + rnd() * tw;
         const vy = ty + rnd() * th;
@@ -154,10 +159,11 @@ export function createStoneTileTextures(
         ctx.fillStyle = light
           ? `rgba(248, 243, 234, ${0.04 + rnd() * 0.06})`
           : `rgba(110, 96, 80, ${0.04 + rnd() * 0.06})`;
-        ctx.fillRect(Math.max(tx, vx - vw / 2), vy, Math.min(vw, tx + tw - Math.max(tx, vx - vw / 2)), Math.min(vh, ty + th - vy));
+        const x0 = Math.max(tx, vx - vw / 2);
+        ctx.fillRect(x0, vy, Math.min(vw, tx + tw - x0), Math.min(vh, ty + th - vy));
 
         bCtx.fillStyle = light ? 'rgba(225,225,225,0.09)' : 'rgba(130,130,130,0.09)';
-        bCtx.fillRect(Math.max(tx, vx - vw / 2), vy, Math.min(vw, tx + tw - Math.max(tx, vx - vw / 2)), Math.min(vh, ty + th - vy));
+        bCtx.fillRect(x0, vy, Math.min(vw, tx + tw - x0), Math.min(vh, ty + th - vy));
       }
     }
   }
@@ -175,10 +181,7 @@ export function createStoneTileTextures(
   return { map, bumpMap };
 }
 
-/**
- * Fascia centrale a listelli/muretto sfalsati nei toni sabbia, grigio-beige, tortora e avorio
- * (replica fedele della foto allegata 106629.jpg, con mappa rilievo accentuata).
- */
+/** Fascia centrale a listelli/muretto sfalsati nei toni sabbia, grigio-beige, tortora e avorio */
 export function createBathroomListelliTextures(): TexturePair {
   const cColor = document.createElement('canvas');
   cColor.width = 512;
@@ -190,14 +193,7 @@ export function createBathroomListelliTextures(): TexturePair {
   cBump.height = 256;
   const bCtx = cBump.getContext('2d')!;
 
-  const palette = [
-    '#dfd5c5', // sabbia chiara
-    '#b8ae9f', // grigio-beige
-    '#a39788', // tortora
-    '#eee7da', // avorio caldo
-    '#cbbda9', // beige pietra
-    '#c3b7a8', // tortora chiaro
-  ];
+  const palette = ['#dfd5c5', '#b8ae9f', '#a39788', '#eee7da', '#cbbda9', '#c3b7a8'];
   const rnd = seededRand(106629);
 
   ctx.fillStyle = '#7e7468';
@@ -213,7 +209,7 @@ export function createBathroomListelliTextures(): TexturePair {
     while (x < 512) {
       const w = 68 + Math.round(rnd() * 88);
       const col = palette[Math.floor(rnd() * palette.length)];
-      const bumpLevel = 135 + Math.round(rnd() * 105); // rilievo a spacco reale!
+      const bumpLevel = 135 + Math.round(rnd() * 105);
 
       const drawX = Math.max(0, x + 2);
       const drawW = Math.min(512, x + w - 2) - drawX;
@@ -223,14 +219,11 @@ export function createBathroomListelliTextures(): TexturePair {
         bCtx.fillStyle = `rgb(${bumpLevel},${bumpLevel},${bumpLevel})`;
         bCtx.fillRect(drawX, y + 2, drawW, courseH - 4);
 
-        // Micro-striature pietra tagliata a spacco
         for (let s = 0; s < 5; s++) {
           const sy = y + 4 + rnd() * (courseH - 9);
-          ctx.fillStyle =
-            rnd() > 0.5 ? 'rgba(255,250,242,0.13)' : 'rgba(72,62,52,0.13)';
+          ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,250,242,0.13)' : 'rgba(72,62,52,0.13)';
           ctx.fillRect(drawX, sy, drawW, 1.5 + rnd() * 2.5);
-          bCtx.fillStyle =
-            rnd() > 0.5 ? 'rgba(250,250,250,0.22)' : 'rgba(60,60,60,0.22)';
+          bCtx.fillStyle = rnd() > 0.5 ? 'rgba(250,250,250,0.22)' : 'rgba(60,60,60,0.22)';
           bCtx.fillRect(drawX, sy, drawW, 2);
         }
       }
@@ -304,7 +297,6 @@ export function createAwningStripeTexture(): THREE.CanvasTexture {
     ctx.fillStyle = i % 2 === 0 ? '#e8dfd0' : '#b89f80';
     ctx.fillRect(i * sw, 0, sw, 128);
   }
-  // Trama sottile acrilico esterno
   ctx.fillStyle = 'rgba(80, 62, 42, 0.06)';
   for (let y = 0; y < 128; y += 3) {
     ctx.fillRect(0, y, 256, 1);
@@ -314,6 +306,249 @@ export function createAwningStripeTexture(): THREE.CanvasTexture {
   tex.repeat.set(5, 1);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** Tappeto materico essenziale per Camera (crema intrecciato + bordatura antracite/terracotta) */
+export function createRugTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  const rnd = seededRand(515);
+
+  ctx.fillStyle = '#ddd5c7';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Trama tessitura piatta
+  for (let y = 0; y < 512; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? 'rgba(90, 76, 60, 0.07)' : 'rgba(255, 252, 245, 0.1)';
+    ctx.fillRect(0, y, 512, 2);
+  }
+  for (let x = 0; x < 512; x += 6) {
+    ctx.fillStyle = `rgba(110, 96, 80, ${0.03 + rnd() * 0.05})`;
+    ctx.fillRect(x, 0, 2, 512);
+  }
+
+  // Cornice grafica minimale antracite + terracotta
+  ctx.strokeStyle = '#26292f';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(26, 26, 460, 460);
+
+  ctx.strokeStyle = '#a8553c';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(46, 46, 420, 420);
+
+  // Linee astratte sottili
+  ctx.strokeStyle = 'rgba(38, 41, 47, 0.25)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(46, 175);
+  ctx.lineTo(466, 175);
+  ctx.moveTo(46, 338);
+  ctx.lineTo(466, 338);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Texture glow morbida per retroilluminazione LED calda dietro la testiera */
+export function createSoftGlowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255, 200, 128, 0.95)');
+  grad.addColorStop(0.45, 'rgba(255, 168, 86, 0.42)');
+  grad.addColorStop(1, 'rgba(255, 140, 50, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// ---------------------------------------------------------------------------
+// Coste volumi MANGA REALI raggruppati per serie (8 serie riconoscibili)
+// ---------------------------------------------------------------------------
+
+export type MangaSeriesId =
+  | 'one-piece'
+  | 'berserk'
+  | 'naruto'
+  | 'chainsaw-man'
+  | 'jujutsu-kaisen'
+  | 'black-clover'
+  | 'dragon-ball'
+  | 'attack-on-titan';
+
+export interface MangaSeriesDef {
+  id: MangaSeriesId;
+  label: string;
+  heightCm: number;
+  spines: string[];
+  accent: string;
+  numberBg: string;
+  numberFg: string;
+  connectedMotif?: boolean;
+  darkLogo?: boolean;
+}
+
+export const MANGA_SERIES_DEFS: Record<MangaSeriesId, MangaSeriesDef> = {
+  'one-piece': {
+    id: 'one-piece',
+    label: 'One Piece',
+    heightCm: 18.2,
+    spines: ['#1f86bf', '#2391cc', '#1d7db3', '#2898d4', '#2287bd'],
+    accent: '#e44234',
+    numberBg: '#ffffff',
+    numberFg: '#164d75',
+  },
+  berserk: {
+    id: 'berserk',
+    label: 'Berserk',
+    heightCm: 20.8,
+    spines: ['#16171b', '#1c1d22', '#141519', '#191b20'],
+    accent: '#be2626',
+    numberBg: '#be2626',
+    numberFg: '#f4f4f4',
+    darkLogo: true,
+  },
+  naruto: {
+    id: 'naruto',
+    label: 'Naruto',
+    heightCm: 18.2,
+    spines: ['#e66e22', '#ee7c2e', '#d96218', '#eb7426'],
+    accent: '#1f2328',
+    numberBg: '#ffffff',
+    numberFg: '#1f2328',
+  },
+  'chainsaw-man': {
+    id: 'chainsaw-man',
+    label: 'Chainsaw Man',
+    heightCm: 18.2,
+    spines: ['#d43528', '#e3bd26', '#181a1f', '#cf2f56', '#33a89a'],
+    accent: '#ffffff',
+    numberBg: '#181a1f',
+    numberFg: '#ffffff',
+  },
+  'jujutsu-kaisen': {
+    id: 'jujutsu-kaisen',
+    label: 'Jujutsu Kaisen',
+    heightCm: 18.2,
+    spines: ['#1d212b', '#222736', '#1b2029', '#252a38'],
+    accent: '#c4324e',
+    numberBg: '#f2f2f2',
+    numberFg: '#1c2028',
+  },
+  'black-clover': {
+    id: 'black-clover',
+    label: 'Black Clover',
+    heightCm: 18.2,
+    spines: ['#202228', '#292c34', '#1d1f25', '#25272f'],
+    accent: '#c9a24b',
+    numberBg: '#f4f1ea',
+    numberFg: '#1b1d22',
+  },
+  'dragon-ball': {
+    id: 'dragon-ball',
+    label: 'Dragon Ball',
+    heightCm: 18.6,
+    spines: ['#e39424', '#d9841d', '#ec9e2c', '#c93a28', '#e39424'],
+    accent: '#c83424',
+    numberBg: '#fff8e8',
+    numberFg: '#b82a1e',
+    connectedMotif: true,
+  },
+  'attack-on-titan': {
+    id: 'attack-on-titan',
+    label: 'Attack on Titan',
+    heightCm: 18.4,
+    spines: ['#5b3726', '#4a2d20', '#2b2421', '#663c28'],
+    accent: '#b82c2c',
+    numberBg: '#f2eee6',
+    numberFg: '#2a1f1a',
+  },
+};
+
+export function createMangaSeriesBlockTexture(
+  seriesId: MangaSeriesId,
+  volumeCount = 8
+): TexturePair {
+  const def = MANGA_SERIES_DEFS[seriesId];
+  const w = 256;
+  const h = 128;
+
+  const cColor = document.createElement('canvas');
+  cColor.width = w;
+  cColor.height = h;
+  const ctx = cColor.getContext('2d')!;
+
+  const cBump = document.createElement('canvas');
+  cBump.width = w;
+  cBump.height = h;
+  const bCtx = cBump.getContext('2d')!;
+
+  bCtx.fillStyle = '#d4d4d4';
+  bCtx.fillRect(0, 0, w, h);
+
+  const volW = w / volumeCount;
+  for (let i = 0; i < volumeCount; i++) {
+    const vx = i * volW;
+    const baseCol = def.spines[i % def.spines.length];
+    ctx.fillStyle = baseCol;
+    ctx.fillRect(vx, 0, volW, h);
+
+    // Riquadro numero volume in alto (stile Star Comics / Planet Manga / Jump)
+    ctx.fillStyle = def.numberBg;
+    ctx.fillRect(vx + volW * 0.2, 8, volW * 0.6, 16);
+    ctx.fillStyle = def.numberFg;
+    ctx.fillRect(vx + volW * 0.36, 13, volW * 0.28, 6);
+
+    // Banda grafica titolo verticale centrale
+    ctx.fillStyle = def.accent;
+    ctx.fillRect(vx + volW * 0.24, 32, volW * 0.52, 46);
+
+    // Dettaglio logo / miniatura personaggio
+    ctx.fillStyle = def.darkLogo ? '#d6d6d6' : 'rgba(255,255,255,0.85)';
+    ctx.fillRect(vx + volW * 0.32, 38, volW * 0.36, 16);
+    if (seriesId === 'berserk') {
+      // Sottile marchio argentato/rosso
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillRect(vx + volW * 0.43, 62, volW * 0.14, 14);
+    }
+
+    // Miniatura riquadro inferiore o logo editore
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.fillRect(vx + volW * 0.25, 102, volW * 0.5, 14);
+
+    // Solco scuro di separazione tra un volume e l'altro
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(vx, 0, 2, h);
+    bCtx.fillStyle = '#383838';
+    bCtx.fillRect(vx, 0, 2.4, h);
+  }
+
+  // Illustrazione continua sulle coste (stile Dragon Ball)
+  if (def.connectedMotif) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, 92);
+    ctx.bezierCurveTo(w * 0.33, 74, w * 0.66, 102, w, 82);
+    ctx.stroke();
+  }
+
+  const map = new THREE.CanvasTexture(cColor);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const bumpMap = new THREE.CanvasTexture(cBump);
+
+  return { map, bumpMap };
 }
 
 export function disposeTexturePair(pair: TexturePair): void {

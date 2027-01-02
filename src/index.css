@@ -1463,3 +1463,25 @@ body,
   .room-label-dim { font-size: 8px; }
   .fixture-label { font-size: 8.2px; }
 }
+
+@media (max-width: 440px) {
+  .walk-top-panel {
+    left: calc(8px + var(--safe-left));
+    right: calc(8px + var(--safe-right));
+    padding: 7px 7px;
+  }
+
+  .walk-presets-row {
+    width: 100%;
+    justify-content: space-between;
+    gap: 3px;
+  }
+
+  .walk-presets-row .walk-chip-btn {
+    padding: 0 7px;
+    font-size: 0.68rem;
+    min-height: 32px;
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

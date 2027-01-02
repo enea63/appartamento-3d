@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type * as THREE from 'three';
 import { cmToM } from '../../data/floorplan';
 
 interface BoxCmProps {
@@ -15,6 +16,11 @@ interface BoxCmProps {
   transparent?: boolean;
   castShadow?: boolean;
   receiveShadow?: boolean;
+  map?: THREE.Texture;
+  bumpMap?: THREE.Texture;
+  bumpScale?: number;
+  polygonOffset?: boolean;
+  polygonOffsetFactor?: number;
   children?: ReactNode;
   onClick?: () => void;
 }
@@ -37,6 +43,11 @@ export function BoxCm({
   transparent = false,
   castShadow = true,
   receiveShadow = true,
+  map,
+  bumpMap,
+  bumpScale = 0.004,
+  polygonOffset = false,
+  polygonOffsetFactor = 0,
   children,
   onClick,
 }: BoxCmProps) {
@@ -61,6 +72,11 @@ export function BoxCm({
         metalness={metalness}
         opacity={opacity}
         transparent={transparent || opacity < 1}
+        map={map}
+        bumpMap={bumpMap}
+        bumpScale={bumpMap ? bumpScale : 0}
+        polygonOffset={polygonOffset}
+        polygonOffsetFactor={polygonOffsetFactor}
       />
       {children}
     </mesh>

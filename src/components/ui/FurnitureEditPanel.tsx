@@ -5,9 +5,12 @@ import {
   ChevronUp,
   Copy,
   Lock,
+  MoreHorizontal,
   Redo2,
   RotateCcw,
   RotateCw,
+  Shield,
+  Sun,
   Undo2,
   Unlock,
   Upload,
@@ -32,12 +35,16 @@ interface FurnitureEditPanelProps {
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   activeBedroomPreset: BedroomLayoutPresetId | null;
+  constrainToWalls: boolean;
+  awningOpen: boolean;
   itemSeverities: Record<EditableFurnitureId, CheckSeverity>;
   canUndo: boolean;
   canRedo: boolean;
   isEmbeddedInRail?: boolean;
   onSelectId: (id: EditableFurnitureId) => void;
   onToggleLock: (id: EditableFurnitureId) => void;
+  onToggleConstrainToWalls: () => void;
+  onToggleAwning: () => void;
   onSliderStart: () => void;
   onSliderEnd: () => void;
   onSetOffset: (id: EditableFurnitureId, axis: 'x' | 'z', valueCm: number) => void;
@@ -59,12 +66,16 @@ export function FurnitureEditPanel({
   wardrobeWidthCm,
   wardrobeDepthCm,
   activeBedroomPreset,
+  constrainToWalls,
+  awningOpen,
   itemSeverities,
   canUndo,
   canRedo,
   isEmbeddedInRail = false,
   onSelectId,
   onToggleLock,
+  onToggleConstrainToWalls,
+  onToggleAwning,
   onSliderStart,
   onSliderEnd,
   onSetOffset,
@@ -79,8 +90,10 @@ export function FurnitureEditPanel({
   onImportJson,
   onClose,
 }: FurnitureEditPanelProps) {
+  const [activeAxis, setActiveAxis] = useState<'x' | 'z'>('x');
+  const [showMoreRow, setShowMoreRow] = useState(false);
+  const [chipCollapsed, setChipCollapsed] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
   const [confirmResetAll, setConfirmResetAll] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
@@ -95,7 +108,7 @@ export function FurnitureEditPanel({
 
   useEffect(() => {
     if (!statusMsg) return;
-    const t = window.setTimeout(() => setStatusMsg(null), 2600);
+    const t = window.setTimeout(() => setStatusMsg(null), 2400);
     return () => window.clearTimeout(t);
   }, [statusMsg]);
 
@@ -109,10 +122,15 @@ export function FurnitureEditPanel({
     [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides]
   );
 
+  const nudgeAxis = (delta: number) => {
+    if (activeAxis === 'x') onNudge(selectedId, delta, 0);
+    else onNudge(selectedId, 0, delta);
+  };
+
   const handleExport = async () => {
     await onExportJson();
     setCopied(true);
-    setStatusMsg({ ok: true, text: 'JSON copiato e scaricato' });
+    setStatusMsg({ ok: true, text: 'JSON copiato' });
     window.setTimeout(() => setCopied(false), 1800);
   };
 
@@ -147,16 +165,257 @@ export function FurnitureEditPanel({
     }
     setConfirmResetAll(false);
     onResetLayout();
-    setStatusMsg({ ok: true, text: 'Layout ripristinato' });
+    setStatusMsg({ ok: true, text: 'Reset completato' });
   };
 
-  const containerClass = isEmbeddedInRail
-    ? 'edit-panel-embedded'
-    : `edit-panel ${collapsed ? 'is-collapsed' : ''}`;
+  // =========================================================================
+  // MODALITÀ MOBILE (Pixel 10 Pro XL 390–412 px): pill/barra compatta max ~110px
+  // collassabile a singola chip da 40px, libera >= 75% del viewport
+  // =========================================================================
+  if (!isEmbeddedInRail) {
+    if (chipCollapsed) {
+      return (
+        <div id="furniture-edit-panel" className="edit-chip-collapsed" role="region" aria-label="Modifica mobili">
+          <button
+            id="btn-collapse-edit-panel"
+            type="button"
+            className="edit-chip-expand"
+            onClick={() => setChipCollapsed(false)}
+            aria-expanded="false"
+          >
+            <span className={`edit-sev-dot ${locked ? 'locked' : sev}`} />
+            <span className="edit-chip-name">{meta.label}</span>
+            {nearest && (
+              <span className={`edit-quota-chip ${nearest.overlap ? 'err' : nearest.gapCm < 15 ? 'warn' : 'ok'}`}>
+                {nearest.gapCm} cm
+              </span>
+            )}
+            <ChevronUp size={14} />
+          </button>
+          <button
+            id="btn-close-edit-panel"
+            type="button"
+            className="edit-pill-icon"
+            onClick={onClose}
+            aria-label="Chiudi modifica"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      );
+    }
 
+    return (
+      <aside id="furniture-edit-panel" className="edit-pill-bar" aria-label="Modifica mobili">
+        {/* RIGA 1: selettore compatto, asse X/Z, -5/+5, Ruota 90°, Altro, Chip, Chiudi */}
+        <div className="edit-pill-row1">
+          <span className={`edit-sev-dot ${locked ? 'locked' : sev}`} aria-hidden="true" />
+          <select
+            id="select-editable-furniture"
+            className="edit-pill-select"
+            value={selectedId}
+            onChange={(e) => onSelectId(e.target.value as EditableFurnitureId)}
+            aria-label="Seleziona mobile"
+          >
+            {(['camera', 'bagno', 'cucina'] as FurnitureRoomId[]).map((roomKey) => (
+              <optgroup key={roomKey} label={roomKey === 'camera' ? 'Camera' : roomKey === 'bagno' ? 'Bagno' : 'Cucina'}>
+                {EDITABLE_FURNITURE_META.filter((m) => m.roomId === roomKey).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                    {isFurnitureLocked(item.id, overrides) ? ' 🔒' : ''}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+
+          <button
+            id="btn-pill-axis"
+            type="button"
+            className="edit-pill-mini axis"
+            onClick={() => setActiveAxis((a) => (a === 'x' ? 'z' : 'x'))}
+            title="Cambia asse attivo X/Z"
+          >
+            {activeAxis.toUpperCase()}
+          </button>
+
+          <button id="btn-nudge-active-m5" type="button" className="edit-pill-mini" disabled={locked} onClick={() => nudgeAxis(-5)}>
+            -5
+          </button>
+          <button id="btn-nudge-active-p5" type="button" className="edit-pill-mini" disabled={locked} onClick={() => nudgeAxis(5)}>
+            +5
+          </button>
+          <button id="btn-rot-p90" type="button" className="edit-pill-mini" disabled={locked} onClick={() => onRotate(selectedId, 90)} title="Ruota 90°">
+            90°
+          </button>
+
+          <button
+            id="btn-pill-more"
+            type="button"
+            className={`edit-pill-icon ${showMoreRow ? 'is-on' : ''}`}
+            onClick={() => setShowMoreRow((v) => !v)}
+            aria-label="Altre opzioni"
+            aria-expanded={showMoreRow}
+          >
+            <MoreHorizontal size={15} />
+          </button>
+          <button
+            id="btn-collapse-edit-panel"
+            type="button"
+            className="edit-pill-icon"
+            onClick={() => setChipCollapsed(true)}
+            aria-label="Riduci a chip"
+            aria-expanded="true"
+          >
+            <ChevronDown size={14} />
+          </button>
+          <button
+            id="btn-close-edit-panel"
+            type="button"
+            className="edit-pill-icon"
+            onClick={onClose}
+            aria-label="Chiudi modifica"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        {/* RIGA 2 espandibile (scroll orizzontale, zero occupazione verticale) */}
+        {showMoreRow && (
+          <div className="edit-pill-row2">
+            <button
+              id="btn-toggle-lock-furniture"
+              type="button"
+              className={`edit-pill-tag ${locked ? 'is-active' : ''}`}
+              onClick={() => onToggleLock(selectedId)}
+              aria-pressed={locked}
+            >
+              {locked ? <Lock size={11} /> : <Unlock size={11} />}
+              <span>Blocca</span>
+            </button>
+
+            <button
+              id="btn-toggle-constrain-walls"
+              type="button"
+              className={`edit-pill-tag ${constrainToWalls ? 'is-active' : ''}`}
+              onClick={onToggleConstrainToWalls}
+              aria-pressed={constrainToWalls}
+            >
+              <Shield size={11} />
+              <span>Vincola muri</span>
+            </button>
+
+            <button id="btn-nudge-active-m1" type="button" className="edit-pill-tag" disabled={locked} onClick={() => nudgeAxis(-1)}>
+              {activeAxis.toUpperCase()}-1
+            </button>
+            <button id="btn-nudge-active-p1" type="button" className="edit-pill-tag" disabled={locked} onClick={() => nudgeAxis(1)}>
+              {activeAxis.toUpperCase()}+1
+            </button>
+            <button id="btn-rot-m15" type="button" className="edit-pill-tag" disabled={locked} onClick={() => onRotate(selectedId, -15)}>
+              -15°
+            </button>
+            <button id="btn-rot-p15" type="button" className="edit-pill-tag" disabled={locked} onClick={() => onRotate(selectedId, 15)}>
+              +15°
+            </button>
+
+            <button id="btn-edit-undo" type="button" className="edit-pill-tag" disabled={!canUndo} onClick={onUndo}>
+              <Undo2 size={11} />
+              <span>Undo</span>
+            </button>
+            <button id="btn-edit-redo" type="button" className="edit-pill-tag" disabled={!canRedo} onClick={onRedo}>
+              <Redo2 size={11} />
+              <span>Redo</span>
+            </button>
+
+            {meta.roomId === 'camera' && (
+              <>
+                <button
+                  id="btn-preset-armadio-245"
+                  type="button"
+                  className={`edit-pill-tag ${activeBedroomPreset === 'armadio-245' ? 'is-active' : ''}`}
+                  onClick={() => onApplyBedroomPreset('armadio-245')}
+                >
+                  245 cm
+                </button>
+                <button
+                  id="btn-preset-test-armadio-275"
+                  type="button"
+                  className={`edit-pill-tag ${activeBedroomPreset === 'test-armadio-275' ? 'is-active' : ''}`}
+                  onClick={() => onApplyBedroomPreset('test-armadio-275')}
+                >
+                  275 cm
+                </button>
+              </>
+            )}
+
+            <button
+              id="btn-toggle-awning"
+              type="button"
+              className={`edit-pill-tag ${awningOpen ? 'is-active' : ''}`}
+              onClick={onToggleAwning}
+            >
+              <Sun size={11} />
+              <span>Tendone</span>
+            </button>
+
+            <button id="btn-edit-export" type="button" className="edit-pill-tag" onClick={handleExport}>
+              {copied ? <Check size={11} /> : <Copy size={11} />}
+              <span>JSON</span>
+            </button>
+
+            <button id="btn-edit-import" type="button" className="edit-pill-tag" onClick={() => setImportOpen((v) => !v)}>
+              <Upload size={11} />
+              <span>Importa</span>
+            </button>
+
+            <button id="btn-edit-reset-room" type="button" className="edit-pill-tag" onClick={() => onResetRoom(meta.roomId)}>
+              <RotateCcw size={11} />
+              <span>{meta.room}</span>
+            </button>
+
+            <button
+              id="btn-edit-reset"
+              type="button"
+              className={`edit-pill-tag ${confirmResetAll ? 'is-danger' : ''}`}
+              onClick={handleResetAllClick}
+            >
+              <span>{confirmResetAll ? 'Conferma?' : 'Reset'}</span>
+            </button>
+          </div>
+        )}
+
+        {importOpen && (
+          <div className="edit-import-box compact">
+            <input ref={fileInputRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={handleFileChange} />
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="edit-pill-tag" onClick={() => fileInputRef.current?.click()}>
+                File .json
+              </button>
+              <input
+                className="edit-import-inline"
+                placeholder="Incolla JSON..."
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+              />
+              <button type="button" className="edit-pill-tag is-active" disabled={!pasteText.trim()} onClick={handlePasteImport}>
+                OK
+              </button>
+            </div>
+          </div>
+        )}
+
+        {statusMsg && (
+          <div className={`edit-status-toast ${statusMsg.ok ? 'ok' : 'err'}`}>{statusMsg.text}</div>
+        )}
+      </aside>
+    );
+  }
+
+  // =========================================================================
+  // MODALITÀ TABLET / DESKTOP (>= 1024px): embedded nel rail snello 312px
+  // =========================================================================
   return (
-    <aside id="furniture-edit-panel" className={containerClass} aria-label="Modifica mobili">
-      {/* Header sempre compatto con select, blocco e collapse (bottom sheet mobile) */}
+    <aside id="furniture-edit-panel" className="edit-panel-embedded" aria-label="Modifica mobili">
       <div className="edit-panel-head">
         <div className="edit-panel-title-wrap">
           <span className={`edit-sev-dot ${locked ? 'locked' : sev}`} aria-hidden="true" />
@@ -172,299 +431,222 @@ export function FurnitureEditPanel({
                 key={roomKey}
                 label={roomKey === 'camera' ? 'Camera' : roomKey === 'bagno' ? 'Bagno' : 'Cucina'}
               >
-                {EDITABLE_FURNITURE_META.filter((m) => m.roomId === roomKey).map((item) => {
-                  const isItemLocked = isFurnitureLocked(item.id, overrides);
-                  return (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                      {isItemLocked ? ' 🔒' : ''}
-                    </option>
-                  );
-                })}
+                {EDITABLE_FURNITURE_META.filter((m) => m.roomId === roomKey).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                    {isFurnitureLocked(item.id, overrides) ? ' 🔒' : ''}
+                  </option>
+                ))}
               </optgroup>
             ))}
           </select>
         </div>
 
-        <div className="edit-head-actions">
-          <button
-            id="btn-toggle-lock-furniture"
-            type="button"
-            className={`edit-icon-btn ${locked ? 'is-locked' : ''}`}
-            onClick={() => onToggleLock(selectedId)}
-            title={locked ? 'Sblocca mobile' : 'Blocca mobile'}
-            aria-label={locked ? 'Sblocca mobile' : 'Blocca mobile'}
-            aria-pressed={locked}
-          >
-            {locked ? <Lock size={14} /> : <Unlock size={14} />}
-          </button>
-
-          {!isEmbeddedInRail && (
-            <button
-              id="btn-collapse-edit-panel"
-              type="button"
-              className="edit-icon-btn"
-              onClick={() => setCollapsed((c) => !c)}
-              aria-label={collapsed ? 'Espandi pannello modifica' : 'Riduci pannello modifica'}
-              aria-expanded={!collapsed}
-            >
-              {collapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-            </button>
-          )}
-
-          {!isEmbeddedInRail && (
-            <button
-              id="btn-close-edit-panel"
-              type="button"
-              className="icon-close-btn"
-              onClick={onClose}
-              aria-label="Chiudi modifica mobili"
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
+        <button
+          id="btn-toggle-lock-furniture"
+          type="button"
+          className={`edit-icon-btn ${locked ? 'is-locked' : ''}`}
+          onClick={() => onToggleLock(selectedId)}
+          title={locked ? 'Sblocca mobile' : 'Blocca mobile'}
+          aria-pressed={locked}
+        >
+          {locked ? <Lock size={14} /> : <Unlock size={14} />}
+        </button>
       </div>
 
-      {/* Telemetria compatta visibile anche quando ridotto */}
-      {collapsed && !isEmbeddedInRail && nearest && (
-        <div className="edit-collapsed-strip" onClick={() => setCollapsed(false)}>
+      {/* Toggle Vincola ai muri (SPENTO di default = spostamento libero fuori casa!) + Tendone */}
+      <div className="edit-toggles-row">
+        <button
+          id="btn-toggle-constrain-walls"
+          type="button"
+          className={`edit-mini-toggle ${constrainToWalls ? 'is-active' : ''}`}
+          onClick={onToggleConstrainToWalls}
+          aria-pressed={constrainToWalls}
+        >
+          <Shield size={12} />
+          <span>{constrainToWalls ? 'Vincolato ai muri' : 'Spostamento libero'}</span>
+        </button>
+        <button
+          id="btn-toggle-awning"
+          type="button"
+          className={`edit-mini-toggle ${awningOpen ? 'is-active' : ''}`}
+          onClick={onToggleAwning}
+          aria-pressed={awningOpen}
+        >
+          <Sun size={12} />
+          <span>Tendone {awningOpen ? 'ON' : 'OFF'}</span>
+        </button>
+      </div>
+
+      <div
+        id="edit-live-clearance"
+        className={`edit-live-clearance ${
+          locked ? 'is-locked' : nearest?.overlap ? 'err' : (nearest?.gapCm ?? 99) < 15 ? 'warn' : 'ok'
+        }`}
+      >
+        {locked ? (
           <span>
-            ΔX {current.dxCm >= 0 ? `+${current.dxCm}` : current.dxCm} · ΔZ{' '}
-            {current.dzCm >= 0 ? `+${current.dzCm}` : current.dzCm} · {current.rotDeg}°
+            <Lock size={11} /> Bloccato · clicca il lucchetto
           </span>
-          <span className={`edit-quota-chip ${nearest.overlap ? 'err' : nearest.gapCm < 15 ? 'warn' : 'ok'}`}>
-            ↔ {nearest.gapCm} cm
+        ) : nearest ? (
+          <span>
+            Quota live: <strong>{nearest.gapCm} cm</strong> da{' '}
+            {nearest.targetLabel.replace(/\s*\([^)]*\)/g, '')}
           </span>
+        ) : (
+          <span>Spostamento libero attivo</span>
+        )}
+      </div>
+
+      {meta.roomId === 'camera' && (
+        <div className="edit-preset-grid">
+          {BEDROOM_LAYOUT_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              id={`btn-preset-${preset.id}`}
+              type="button"
+              className={`edit-preset-btn ${activeBedroomPreset === preset.id ? 'is-active' : ''}`}
+              onClick={() => onApplyBedroomPreset(preset.id)}
+              title={preset.description}
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
       )}
 
-      {(!collapsed || isEmbeddedInRail) && (
-        <div className="edit-panel-body">
-          {/* Quota live verso il muro/ostacolo più vicino */}
-          <div
-            id="edit-live-clearance"
-            className={`edit-live-clearance ${
-              locked ? 'is-locked' : nearest?.overlap ? 'err' : (nearest?.gapCm ?? 99) < 15 ? 'warn' : 'ok'
-            }`}
-          >
-            {locked ? (
-              <span>
-                <Lock size={11} /> Bloccato · tocca il lucchetto per spostare
-              </span>
-            ) : nearest ? (
-              <span>
-                Quota live: <strong>{nearest.gapCm} cm</strong> da{' '}
-                {nearest.targetLabel.replace(/\s*\([^)]*\)/g, '')}
-              </span>
-            ) : (
-              <span>Pronto allo spostamento</span>
-            )}
-            <span className="edit-room-chip">{meta.room}</span>
-          </div>
+      <div className="edit-telemetry">
+        <span>
+          ΔX <strong>{current.dxCm >= 0 ? `+${current.dxCm}` : current.dxCm}</strong>
+        </span>
+        <span>
+          ΔZ <strong>{current.dzCm >= 0 ? `+${current.dzCm}` : current.dzCm}</strong>
+        </span>
+        <span>
+          Rot <strong>{current.rotDeg}°</strong>
+        </span>
+      </div>
 
-          {/* Preset rapidi confronto Camera (1 tap) */}
-          {meta.roomId === 'camera' && (
-            <div className="edit-preset-block">
-              <div className="edit-preset-label">Confronto rapido Camera</div>
-              <div className="edit-preset-grid">
-                {BEDROOM_LAYOUT_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    id={`btn-preset-${preset.id}`}
-                    type="button"
-                    className={`edit-preset-btn ${activeBedroomPreset === preset.id ? 'is-active' : ''}`}
-                    onClick={() => onApplyBedroomPreset(preset.id)}
-                    title={preset.description}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Telemetria X / Z / Rot */}
-          <div className="edit-telemetry">
-            <span>
-              ΔX <strong>{current.dxCm >= 0 ? `+${current.dxCm}` : current.dxCm}</strong> cm
-            </span>
-            <span>
-              ΔZ <strong>{current.dzCm >= 0 ? `+${current.dzCm}` : current.dzCm}</strong> cm
-            </span>
-            <span>
-              Rot <strong>{current.rotDeg}°</strong>
-            </span>
-            {selectedId === 'wardrobe' && (
-              <span className="edit-room-chip">
-                {wardrobeWidthCm}×{wardrobeDepthCm}
-              </span>
-            )}
-          </div>
-
-          {/* Spostamento X: slider + pulsanti 5 cm / 1 cm */}
-          <div className="edit-axis-block">
-            <div className="edit-control-row">
-              <span className="edit-axis-label">X</span>
-              <input
-                id="slider-offset-x"
-                type="range"
-                className="range-input edit-axis-slider"
-                min={-300}
-                max={300}
-                step={1}
-                disabled={locked}
-                value={Math.max(-300, Math.min(300, current.dxCm))}
-                onPointerDown={onSliderStart}
-                onPointerUp={onSliderEnd}
-                onPointerCancel={onSliderEnd}
-                onChange={(e) => onSetOffset(selectedId, 'x', Number(e.target.value))}
-                aria-label="Spostamento asse X in cm"
-              />
-            </div>
-            <div className="edit-btn-group">
-              <button id="btn-nudge-x-m5" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, -5, 0)}>-5</button>
-              <button id="btn-nudge-x-m1" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, -1, 0)}>-1</button>
-              <button id="btn-nudge-x-p1" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 1, 0)}>+1</button>
-              <button id="btn-nudge-x-p5" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 5, 0)}>+5</button>
-            </div>
-          </div>
-
-          {/* Spostamento Z: slider + pulsanti 5 cm / 1 cm */}
-          <div className="edit-axis-block">
-            <div className="edit-control-row">
-              <span className="edit-axis-label">Z</span>
-              <input
-                id="slider-offset-z"
-                type="range"
-                className="range-input edit-axis-slider"
-                min={-300}
-                max={300}
-                step={1}
-                disabled={locked}
-                value={Math.max(-300, Math.min(300, current.dzCm))}
-                onPointerDown={onSliderStart}
-                onPointerUp={onSliderEnd}
-                onPointerCancel={onSliderEnd}
-                onChange={(e) => onSetOffset(selectedId, 'z', Number(e.target.value))}
-                aria-label="Spostamento asse Z in cm"
-              />
-            </div>
-            <div className="edit-btn-group">
-              <button id="btn-nudge-z-m5" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 0, -5)}>-5</button>
-              <button id="btn-nudge-z-m1" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 0, -1)}>-1</button>
-              <button id="btn-nudge-z-p1" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 0, 1)}>+1</button>
-              <button id="btn-nudge-z-p5" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 0, 5)}>+5</button>
-            </div>
-          </div>
-
-          {/* Rotazione 90° / 15° / 1° */}
-          <div className="edit-control-row">
-            <span className="edit-axis-label" title="Rotazione">
-              <RotateCw size={12} />
-            </span>
-            <div className="edit-btn-group-6">
-              <button id="btn-rot-m90" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, -90)}>-90°</button>
-              <button id="btn-rot-m15" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, -15)}>-15°</button>
-              <button id="btn-rot-m1" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, -1)}>-1°</button>
-              <button id="btn-rot-p1" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, 1)}>+1°</button>
-              <button id="btn-rot-p15" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, 15)}>+15°</button>
-              <button id="btn-rot-p90" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, 90)}>+90°</button>
-            </div>
-          </div>
-
-          {/* Azioni: Annulla / Ripeti / Ripristina stanza / Reset totale */}
-          <div className="edit-actions-row-4">
-            <button id="btn-edit-undo" type="button" className="edit-action-btn" disabled={!canUndo} onClick={onUndo} title="Annulla (Ctrl+Z)">
-              <Undo2 size={13} />
-              <span>Annulla</span>
-            </button>
-            <button id="btn-edit-redo" type="button" className="edit-action-btn" disabled={!canRedo} onClick={onRedo} title="Ripeti (Ctrl+Y)">
-              <Redo2 size={13} />
-              <span>Ripeti</span>
-            </button>
-            <button
-              id="btn-edit-reset-room"
-              type="button"
-              className="edit-action-btn"
-              onClick={() => {
-                onResetRoom(meta.roomId);
-                setStatusMsg({ ok: true, text: `${meta.room} ripristinata` });
-              }}
-              title={`Ripristina solo ${meta.room}`}
-            >
-              <RotateCcw size={12} />
-              <span>{meta.room}</span>
-            </button>
-            <button
-              id="btn-edit-reset"
-              type="button"
-              className={`edit-action-btn ${confirmResetAll ? 'danger' : ''}`}
-              onClick={handleResetAllClick}
-              title="Reset totale appartamento (doppio tap)"
-            >
-              <span>{confirmResetAll ? 'Conferma?' : 'Reset tot.'}</span>
-            </button>
-          </div>
-
-          {/* Esporta / Importa JSON */}
-          <div className="edit-actions-row-2">
-            <button id="btn-edit-export" type="button" className="edit-action-btn primary" onClick={handleExport}>
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copied ? 'Copiato!' : 'Esporta JSON'}</span>
-            </button>
-            <button
-              id="btn-edit-import"
-              type="button"
-              className="edit-action-btn"
-              onClick={() => setImportOpen((v) => !v)}
-            >
-              <Upload size={13} />
-              <span>Importa JSON</span>
-            </button>
-          </div>
-
-          {importOpen && (
-            <div className="edit-import-box">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,application/json"
-                style={{ display: 'none' }}
-                onChange={handleFileChange}
-              />
-              <button
-                type="button"
-                className="edit-action-btn"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload size={12} />
-                <span>Scegli file .json</span>
-              </button>
-              <textarea
-                className="edit-import-textarea"
-                rows={3}
-                placeholder="Oppure incolla qui il JSON salvato..."
-                value={pasteText}
-                onChange={(e) => setPasteText(e.target.value)}
-              />
-              <button
-                type="button"
-                className="edit-action-btn primary"
-                disabled={!pasteText.trim()}
-                onClick={handlePasteImport}
-              >
-                Applica JSON
-              </button>
-            </div>
-          )}
-
-          {statusMsg && (
-            <div className={`edit-status-toast ${statusMsg.ok ? 'ok' : 'err'}`}>
-              {statusMsg.text}
-            </div>
-          )}
+      {/* Spostamento X (ampio range ±850 cm per parcheggio esterno) */}
+      <div className="edit-axis-block">
+        <div className="edit-control-row">
+          <span className="edit-axis-label">X</span>
+          <input
+            id="slider-offset-x"
+            type="range"
+            className="range-input edit-axis-slider"
+            min={-600}
+            max={600}
+            step={1}
+            disabled={locked}
+            value={Math.max(-600, Math.min(600, current.dxCm))}
+            onPointerDown={onSliderStart}
+            onPointerUp={onSliderEnd}
+            onPointerCancel={onSliderEnd}
+            onChange={(e) => onSetOffset(selectedId, 'x', Number(e.target.value))}
+          />
         </div>
+        <div className="edit-btn-group">
+          <button id="btn-nudge-x-m5" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, -5, 0)}>-5</button>
+          <button id="btn-nudge-x-m1" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, -1, 0)}>-1</button>
+          <button id="btn-nudge-x-p1" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 1, 0)}>+1</button>
+          <button id="btn-nudge-x-p5" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 5, 0)}>+5</button>
+        </div>
+      </div>
+
+      {/* Spostamento Z */}
+      <div className="edit-axis-block">
+        <div className="edit-control-row">
+          <span className="edit-axis-label">Z</span>
+          <input
+            id="slider-offset-z"
+            type="range"
+            className="range-input edit-axis-slider"
+            min={-600}
+            max={600}
+            step={1}
+            disabled={locked}
+            value={Math.max(-600, Math.min(600, current.dzCm))}
+            onPointerDown={onSliderStart}
+            onPointerUp={onSliderEnd}
+            onPointerCancel={onSliderEnd}
+            onChange={(e) => onSetOffset(selectedId, 'z', Number(e.target.value))}
+          />
+        </div>
+        <div className="edit-btn-group">
+          <button id="btn-nudge-z-m5" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 0, -5)}>-5</button>
+          <button id="btn-nudge-z-m1" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 0, -1)}>-1</button>
+          <button id="btn-nudge-z-p1" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 0, 1)}>+1</button>
+          <button id="btn-nudge-z-p5" type="button" className="edit-step-btn" disabled={locked} onClick={() => onNudge(selectedId, 0, 5)}>+5</button>
+        </div>
+      </div>
+
+      {/* Rotazione */}
+      <div className="edit-control-row">
+        <span className="edit-axis-label">
+          <RotateCw size={12} />
+        </span>
+        <div className="edit-btn-group-6">
+          <button id="btn-rot-m90" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, -90)}>-90°</button>
+          <button id="btn-rot-m15" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, -15)}>-15°</button>
+          <button id="btn-rot-m1" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, -1)}>-1°</button>
+          <button id="btn-rot-p1" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, 1)}>+1°</button>
+          <button id="btn-rot-p15" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, 15)}>+15°</button>
+          <button id="btn-rot-p90" type="button" className="edit-step-btn compact" disabled={locked} onClick={() => onRotate(selectedId, 90)}>+90°</button>
+        </div>
+      </div>
+
+      <div className="edit-actions-row-4">
+        <button id="btn-edit-undo" type="button" className="edit-action-btn" disabled={!canUndo} onClick={onUndo}>
+          <Undo2 size={12} />
+          <span>Undo</span>
+        </button>
+        <button id="btn-edit-redo" type="button" className="edit-action-btn" disabled={!canRedo} onClick={onRedo}>
+          <Redo2 size={12} />
+          <span>Redo</span>
+        </button>
+        <button id="btn-edit-reset-room" type="button" className="edit-action-btn" onClick={() => onResetRoom(meta.roomId)}>
+          <RotateCcw size={11} />
+          <span>{meta.room}</span>
+        </button>
+        <button id="btn-edit-reset" type="button" className={`edit-action-btn ${confirmResetAll ? 'danger' : ''}`} onClick={handleResetAllClick}>
+          <span>{confirmResetAll ? 'Conferma?' : 'Reset'}</span>
+        </button>
+      </div>
+
+      <div className="edit-actions-row-2">
+        <button id="btn-edit-export" type="button" className="edit-action-btn primary" onClick={handleExport}>
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          <span>{copied ? 'Copiato!' : 'Esporta JSON'}</span>
+        </button>
+        <button id="btn-edit-import" type="button" className="edit-action-btn" onClick={() => setImportOpen((v) => !v)}>
+          <Upload size={12} />
+          <span>Importa JSON</span>
+        </button>
+      </div>
+
+      {importOpen && (
+        <div className="edit-import-box">
+          <input ref={fileInputRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={handleFileChange} />
+          <button type="button" className="edit-action-btn" onClick={() => fileInputRef.current?.click()}>
+            <Upload size={12} />
+            <span>Scegli file .json</span>
+          </button>
+          <textarea
+            className="edit-import-textarea"
+            rows={3}
+            placeholder="Oppure incolla qui il JSON..."
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+          />
+          <button type="button" className="edit-action-btn primary" disabled={!pasteText.trim()} onClick={handlePasteImport}>
+            Applica JSON
+          </button>
+        </div>
+      )}
+
+      {statusMsg && (
+        <div className={`edit-status-toast ${statusMsg.ok ? 'ok' : 'err'}`}>{statusMsg.text}</div>
       )}
     </aside>
   );

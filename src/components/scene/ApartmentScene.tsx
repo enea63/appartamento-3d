@@ -1,7 +1,8 @@
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
   CAMERA_PRESETS,
@@ -26,6 +27,7 @@ interface ApartmentSceneProps {
   transitionNonce: number;
   wallMode: WallMode;
   showLabels: boolean;
+  awningOpen: boolean;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   analysis: ApartmentAnalysis;
@@ -44,6 +46,30 @@ interface ApartmentSceneProps {
   onDragStart: (id: EditableFurnitureId) => void;
   onDragMove: (id: EditableFurnitureId, dxCm: number, dzCm: number) => void;
   onDragEnd: () => void;
+}
+
+/** Environment map procedurale leggera via RoomEnvironment per riflessi realistici su specchi, vetri e metalli */
+function StudioEnvironment() {
+  const { gl, scene } = useThree();
+
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envTarget.texture;
+    if ('environmentIntensity' in scene) {
+      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.45;
+    }
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    return () => {
+      scene.environment = null;
+      envTarget.dispose();
+    };
+  }, [gl, scene]);
+
+  return null;
 }
 
 function CameraRig({
@@ -145,6 +171,7 @@ export function ApartmentScene({
   transitionNonce,
   wallMode,
   showLabels,
+  awningOpen,
   wardrobeWidthCm,
   wardrobeDepthCm,
   analysis,
@@ -164,65 +191,83 @@ export function ApartmentScene({
   onDragMove,
   onDragEnd,
 }: ApartmentSceneProps) {
+  const [contextLost, setContextLost] = useState(false);
   const effectiveWallMode: WallMode = viewMode === 'walk' ? 'full' : wallMode;
 
   return (
     <div className="canvas-layer">
       <Canvas
-        shadows
+        shadows="soft"
         dpr={[1, 2]}
-        camera={{ fov: 38, near: 0.05, far: 80, position: [4.05, 6.8, 9.2] }}
+        camera={{ fov: 38, near: 0.05, far: 80, position: [4.05, 7.6, 9.8] }}
         gl={{
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.05,
+          toneMappingExposure: 1.03,
+        }}
+        onCreated={({ gl }) => {
+          const dom = gl.domElement;
+          const handleLost = (e: Event) => {
+            e.preventDefault();
+            setContextLost(true);
+          };
+          const handleRestored = () => {
+            setContextLost(false);
+          };
+          dom.addEventListener('webglcontextlost', handleLost, false);
+          dom.addEventListener('webglcontextrestored', handleRestored, false);
         }}
       >
-        <color attach="background" args={['#f2efe9']} />
-        <fog attach="fog" args={['#f2efe9', 26, 52]} />
+        <color attach="background" args={['#eae5dc']} />
+        <fog attach="fog" args={['#eae5dc', 26, 54]} />
 
-        {/* Illuminazione studio + rimbalzo luce finestra Nord + fill Walk */}
-        <hemisphereLight args={['#fffdf9', '#c8c0b4', viewMode === 'walk' ? 1.18 : 0.94]} />
+        <StudioEnvironment />
+
+        {/* Illuminazione cinematografica morbida da studio architettonico */}
+        <hemisphereLight args={['#fffdf8', '#c8beb0', viewMode === 'walk' ? 1.1 : 0.86]} />
         <directionalLight
-          position={[8.5, 13.5, 7.5]}
-          intensity={1.36}
-          color="#fffaf0"
+          position={[8.2, 13.8, 7.2]}
+          intensity={1.45}
+          color="#fff7e8"
           castShadow
           shadow-mapSize={[1536, 1536]}
-          shadow-camera-left={-7}
-          shadow-camera-right={10}
-          shadow-camera-top={8}
-          shadow-camera-bottom={-6}
+          shadow-camera-left={-7.5}
+          shadow-camera-right={10.5}
+          shadow-camera-top={8.5}
+          shadow-camera-bottom={-6.5}
           shadow-camera-near={1}
           shadow-camera-far={30}
-          shadow-bias={-0.0004}
+          shadow-bias={-0.0003}
+          shadow-normalBias={0.02}
         />
-        <directionalLight position={[-6, 7, -5]} intensity={0.44} color="#dce8f5" />
-        {/* Rimbalzo morbido luce naturale dalla finestra Nord (122 cm) verso lo specchio armadio */}
-        <directionalLight position={[6.3, 2.4, -2.5]} intensity={0.38} color="#edf5ff" />
+        {/* Luce naturale morbida dalla finestra Nord */}
+        <directionalLight position={[4.5, 4.2, -9.5]} intensity={0.62} color="#e5f0ff" />
+        {/* Rimbalzo caldo interno laterale */}
+        <directionalLight position={[-6.5, 6.5, 3.5]} intensity={0.34} color="#f8ede0" />
 
         {viewMode === 'walk' && (
           <>
-            <pointLight position={[1.3, 2.35, 1.5]} intensity={0.9} distance={7} color="#fff6e6" />
-            <pointLight position={[3.6, 2.35, 1.3]} intensity={0.9} distance={6} color="#f5f8fc" />
-            <pointLight position={[6.5, 2.35, 1.5]} intensity={1.0} distance={8} color="#fff6e8" />
+            <pointLight position={[1.3, 2.35, 1.5]} intensity={0.85} distance={7} color="#fff6e6" />
+            <pointLight position={[3.6, 2.35, 1.3]} intensity={0.85} distance={6} color="#f5f8fc" />
+            <pointLight position={[6.5, 2.35, 1.5]} intensity={0.95} distance={8} color="#fff6e8" />
           </>
         )}
 
         <ContactShadows
-          position={[cmToM(405), cmToM(-18.1), cmToM(128)]}
-          opacity={0.34}
-          scale={19}
-          blur={2.2}
-          far={4}
+          position={[cmToM(405), cmToM(-18.1), cmToM(118)]}
+          opacity={0.36}
+          scale={20}
+          blur={2.4}
+          far={4.2}
           resolution={256}
-          color="#3b362e"
+          color="#352f27"
         />
 
         <Structure
           wallMode={effectiveWallMode}
           activeRoom={activeRoom}
+          awningOpen={awningOpen}
           disableRoomClick={editMode || viewMode === 'walk'}
           doorSwingSeverity={
             analysis.gaps.wardrobeToDoorSwingCm < -10
@@ -299,6 +344,12 @@ export function ApartmentScene({
           />
         )}
       </Canvas>
+
+      {contextLost && (
+        <div className="webgl-lost-banner" role="alert">
+          Contesto WebGL interrotto. Ripristino automatico in corso…
+        </div>
+      )}
     </div>
   );
 }

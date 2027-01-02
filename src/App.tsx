@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   EDITABLE_FURNITURE_META,
+  EXTERIOR_FEATURES,
   LAYOUT_STORAGE_KEY,
   WALK_CONFIG,
   WARDROBE_DEFAULTS,
   ZERO_TRANSFORM,
   analyzeApartmentLayout,
   applyBedroomPreset,
+  clampTransformToWalls,
   isFurnitureLocked,
   type BedroomLayoutPresetId,
   type EditableFurnitureId,
@@ -71,7 +73,7 @@ function cloneOverrides(o: FurnitureOverrides): FurnitureOverrides {
 }
 
 function normalizeRotDeg(deg: number): number {
-  const nextRot = (((Math.round(deg) % 360) + 360) % 360);
+  const nextRot = ((Math.round(deg) % 360) + 360) % 360;
   return nextRot > 180 ? nextRot - 360 : nextRot;
 }
 
@@ -82,6 +84,8 @@ export function App() {
   const [transitionNonce, setTransitionNonce] = useState(0);
   const [wallMode, setWallMode] = useState<WallMode>('cutaway');
   const [showLabels, setShowLabels] = useState(true);
+  const [awningOpen, setAwningOpen] = useState<boolean>(EXTERIOR_FEATURES.awning.defaultOpen);
+  const [constrainToWalls, setConstrainToWalls] = useState<boolean>(false); // SPENTO di default: spostamento libero!
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [wardrobeWidthCm, setWardrobeWidthCm] = useState<number>(initial.wardrobeWidthCm);
@@ -102,7 +106,6 @@ export function App() {
   const [walkPassthrough, setWalkPassthrough] = useState(false);
   const walkInputRef = useRef<WalkInput>({ moveX: 0, moveY: 0 });
 
-  // Persistenza automatica in localStorage
   useEffect(() => {
     try {
       const payload: LayoutSnapshot = { wardrobeWidthCm, wardrobeDepthCm, overrides };
@@ -132,8 +135,6 @@ export function App() {
     const d = overrides.daybed ?? ZERO_TRANSFORM;
     const b = overrides.bed ?? ZERO_TRANSFORM;
     if (
-      wardrobeWidthCm === WARDROBE_DEFAULTS.widthCm &&
-      wardrobeDepthCm === WARDROBE_DEFAULTS.depthCm &&
       w.dxCm === 0 &&
       w.dzCm === 0 &&
       w.rotDeg === 0 &&
@@ -144,21 +145,11 @@ export function App() {
       b.dzCm === 0 &&
       b.rotDeg === 0
     ) {
-      return 'armadio-275';
-    }
-    if (
-      wardrobeWidthCm === 245 &&
-      w.dxCm === -193 &&
-      w.dzCm === -185 &&
-      w.rotDeg === -90 &&
-      d.dxCm === 170 &&
-      d.dzCm === 174 &&
-      d.rotDeg === 90
-    ) {
-      return 'scambio-divano-245';
+      if (wardrobeWidthCm === 245) return 'armadio-245';
+      if (wardrobeWidthCm === 275) return 'test-armadio-275';
     }
     return null;
-  }, [wardrobeWidthCm, wardrobeDepthCm, overrides]);
+  }, [wardrobeWidthCm, overrides]);
 
   const analysis = useMemo(
     () => analyzeApartmentLayout(wardrobeWidthCm, wardrobeDepthCm, overrides),
@@ -203,18 +194,14 @@ export function App() {
     });
   }, [captureSnapshot]);
 
-  // Scorciatoie tastiera Ctrl/Cmd+Z e Ctrl+Y / Shift+Cmd+Z
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) {
-          handleRedoLayout();
-        } else {
-          handleUndoLayout();
-        }
+        if (e.shiftKey) handleRedoLayout();
+        else handleUndoLayout();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedoLayout();
@@ -235,31 +222,13 @@ export function App() {
   }, []);
 
   const handleCycleWalls = useCallback(() => {
-    setWallMode((prev) => {
-      const idx = WALL_CYCLE.indexOf(prev);
-      return WALL_CYCLE[(idx + 1) % WALL_CYCLE.length];
-    });
+    setWallMode((prev) => WALL_CYCLE[(WALL_CYCLE.indexOf(prev) + 1) % WALL_CYCLE.length]);
   }, []);
 
-  const handleToggleLabels = useCallback(() => {
-    setShowLabels((prev) => !prev);
-  }, []);
-
-  const handleToggleDrawer = useCallback(() => {
-    setDrawerOpen((prev) => !prev);
-  }, []);
-
-  const handleResetWardrobe = useCallback(() => {
-    pushUndo();
-    setWardrobeWidthCm(WARDROBE_DEFAULTS.widthCm);
-    setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
-  }, [pushUndo]);
-
-  const handleTestWardrobe245 = useCallback(() => {
-    pushUndo();
-    setWardrobeWidthCm(WARDROBE_DEFAULTS.testWidthCm);
-    setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
-  }, [pushUndo]);
+  const handleToggleLabels = useCallback(() => setShowLabels((prev) => !prev), []);
+  const handleToggleAwning = useCallback(() => setAwningOpen((prev) => !prev), []);
+  const handleToggleConstrainToWalls = useCallback(() => setConstrainToWalls((prev) => !prev), []);
+  const handleToggleDrawer = useCallback(() => setDrawerOpen((prev) => !prev), []);
 
   const handleApplyBedroomPreset = useCallback(
     (presetId: BedroomLayoutPresetId) => {
@@ -271,6 +240,18 @@ export function App() {
     },
     [pushUndo, overrides]
   );
+
+  const handleResetWardrobe = useCallback(() => {
+    pushUndo();
+    setWardrobeWidthCm(WARDROBE_DEFAULTS.widthCm);
+    setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
+  }, [pushUndo]);
+
+  const handleTestWardrobe275 = useCallback(() => {
+    pushUndo();
+    setWardrobeWidthCm(WARDROBE_DEFAULTS.altTestWidthCm);
+    setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
+  }, [pushUndo]);
 
   const handleToggleEditMode = useCallback(() => {
     setEditMode((prev) => {
@@ -295,10 +276,9 @@ export function App() {
       pushUndo();
       setOverrides((prev) => {
         const cur = prev[id] ?? ZERO_TRANSFORM;
-        const currentlyLocked = isFurnitureLocked(id, prev);
         return {
           ...prev,
-          [id]: { ...cur, locked: !currentlyLocked },
+          [id]: { ...cur, locked: !isFurnitureLocked(id, prev) },
         };
       });
     },
@@ -314,14 +294,29 @@ export function App() {
     [overrides, captureSnapshot]
   );
 
-  const handleDragMove = useCallback((id: EditableFurnitureId, dxCm: number, dzCm: number) => {
-    setOverrides((prev) => {
-      if (isFurnitureLocked(id, prev)) return prev;
-      const cur = prev[id] ?? ZERO_TRANSFORM;
-      if (cur.dxCm === dxCm && cur.dzCm === dzCm) return prev;
-      return { ...prev, [id]: { ...cur, dxCm, dzCm } };
-    });
-  }, []);
+  const handleDragMove = useCallback(
+    (id: EditableFurnitureId, dxCm: number, dzCm: number) => {
+      setOverrides((prev) => {
+        if (isFurnitureLocked(id, prev)) return prev;
+        const cur = prev[id] ?? ZERO_TRANSFORM;
+        const next = constrainToWalls
+          ? clampTransformToWalls(
+              id,
+              dxCm,
+              dzCm,
+              cur.rotDeg,
+              cur.dxCm,
+              cur.dzCm,
+              wardrobeWidthCm,
+              wardrobeDepthCm
+            )
+          : { dxCm, dzCm };
+        if (cur.dxCm === next.dxCm && cur.dzCm === next.dzCm) return prev;
+        return { ...prev, [id]: { ...cur, dxCm: next.dxCm, dzCm: next.dzCm } };
+      });
+    },
+    [constrainToWalls, wardrobeWidthCm, wardrobeDepthCm]
+  );
 
   const handleDragEnd = useCallback(() => {
     setIsDraggingFurniture(false);
@@ -351,17 +346,28 @@ export function App() {
       setOverrides((prev) => {
         if (isFurnitureLocked(id, prev)) return prev;
         const cur = prev[id] ?? ZERO_TRANSFORM;
-        const clamped = Math.max(-320, Math.min(320, Math.round(valueCm)));
+        const clampedVal = Math.max(-850, Math.min(850, Math.round(valueCm)));
+        const rawDx = axis === 'x' ? clampedVal : cur.dxCm;
+        const rawDz = axis === 'z' ? clampedVal : cur.dzCm;
+        const next = constrainToWalls
+          ? clampTransformToWalls(
+              id,
+              rawDx,
+              rawDz,
+              cur.rotDeg,
+              cur.dxCm,
+              cur.dzCm,
+              wardrobeWidthCm,
+              wardrobeDepthCm
+            )
+          : { dxCm: rawDx, dzCm: rawDz };
         return {
           ...prev,
-          [id]:
-            axis === 'x'
-              ? { ...cur, dxCm: clamped }
-              : { ...cur, dzCm: clamped },
+          [id]: { ...cur, dxCm: next.dxCm, dzCm: next.dzCm },
         };
       });
     },
-    []
+    [constrainToWalls, wardrobeWidthCm, wardrobeDepthCm]
   );
 
   const handleNudgeFurniture = useCallback(
@@ -370,13 +376,27 @@ export function App() {
       pushUndo();
       setOverrides((prev) => {
         const cur = prev[id] ?? ZERO_TRANSFORM;
+        const rawDx = cur.dxCm + dxDelta;
+        const rawDz = cur.dzCm + dzDelta;
+        const next = constrainToWalls
+          ? clampTransformToWalls(
+              id,
+              rawDx,
+              rawDz,
+              cur.rotDeg,
+              cur.dxCm,
+              cur.dzCm,
+              wardrobeWidthCm,
+              wardrobeDepthCm
+            )
+          : { dxCm: rawDx, dzCm: rawDz };
         return {
           ...prev,
-          [id]: { ...cur, dxCm: cur.dxCm + dxDelta, dzCm: cur.dzCm + dzDelta },
+          [id]: { ...cur, dxCm: next.dxCm, dzCm: next.dzCm },
         };
       });
     },
-    [pushUndo, overrides]
+    [pushUndo, overrides, constrainToWalls, wardrobeWidthCm, wardrobeDepthCm]
   );
 
   const handleRotateFurniture = useCallback(
@@ -404,9 +424,7 @@ export function App() {
       setOverrides((prev) => {
         const next = cloneOverrides(prev);
         for (const meta of EDITABLE_FURNITURE_META) {
-          if (meta.roomId === roomId) {
-            delete next[meta.id];
-          }
+          if (meta.roomId === roomId) delete next[meta.id];
         }
         return next;
       });
@@ -426,13 +444,14 @@ export function App() {
       {
         unit: 'cm',
         scale: '1:50',
-        version: 4,
+        version: 5,
         wardrobeWidthCm,
         wardrobeDepthCm,
         overrides,
         analysisSummary: {
           warningCount: analysis.warningCount,
           collisionCount: analysis.collisionCount,
+          parkedOutsideIds: analysis.parkedOutsideIds,
           gaps: analysis.gaps,
         },
       },
@@ -444,7 +463,7 @@ export function App() {
         await navigator.clipboard.writeText(json);
       }
     } catch {
-      // clipboard blocked — download still works
+      // clipboard blocked
     }
     try {
       const blob = new Blob([json], { type: 'application/json' });
@@ -457,7 +476,7 @@ export function App() {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch {
-      // ignore download failures
+      // ignore
     }
   }, [wardrobeWidthCm, wardrobeDepthCm, overrides, analysis]);
 
@@ -489,13 +508,12 @@ export function App() {
             const dxCm = typeof v.dxCm === 'number' && Number.isFinite(v.dxCm) ? Math.round(v.dxCm) : 0;
             const dzCm = typeof v.dzCm === 'number' && Number.isFinite(v.dzCm) ? Math.round(v.dzCm) : 0;
             const rotDeg = typeof v.rotDeg === 'number' && Number.isFinite(v.rotDeg) ? normalizeRotDeg(v.rotDeg) : 0;
-            const entry = {
+            nextOverrides[id] = {
               dxCm,
               dzCm,
               rotDeg,
               ...(typeof v.locked === 'boolean' ? { locked: v.locked } : {}),
             };
-            nextOverrides[id] = entry;
           }
         }
         pushUndo();
@@ -547,6 +565,7 @@ export function App() {
         transitionNonce={transitionNonce}
         wallMode={wallMode}
         showLabels={showLabels}
+        awningOpen={awningOpen}
         wardrobeWidthCm={wardrobeWidthCm}
         wardrobeDepthCm={wardrobeDepthCm}
         analysis={analysis}
@@ -571,6 +590,8 @@ export function App() {
         activeRoom={activeRoom}
         wallMode={wallMode}
         showLabels={showLabels}
+        awningOpen={awningOpen}
+        constrainToWalls={constrainToWalls}
         drawerOpen={drawerOpen}
         wardrobeWidthCm={wardrobeWidthCm}
         wardrobeDepthCm={wardrobeDepthCm}
@@ -590,12 +611,14 @@ export function App() {
         onSelectRoom={handleSelectRoom}
         onCycleWalls={handleCycleWalls}
         onToggleLabels={handleToggleLabels}
+        onToggleAwning={handleToggleAwning}
+        onToggleConstrainToWalls={handleToggleConstrainToWalls}
         onResetView={handleResetView}
         onToggleDrawer={handleToggleDrawer}
         onChangeWardrobeWidth={setWardrobeWidthCm}
         onChangeWardrobeDepth={setWardrobeDepthCm}
         onResetWardrobe={handleResetWardrobe}
-        onTestWardrobe245={handleTestWardrobe245}
+        onTestWardrobe275={handleTestWardrobe275}
         onApplyBedroomPreset={handleApplyBedroomPreset}
         onToggleEditMode={handleToggleEditMode}
         onSelectFurniture={handleSelectFurniture}

@@ -2,6 +2,7 @@ import { useEffect, useState, type MutableRefObject } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
   Eye,
   EyeOff,
   Footprints,
@@ -9,6 +10,7 @@ import {
   Move,
   RotateCcw,
   Ruler,
+  Sun,
   Tag,
   X,
   XCircle,
@@ -35,6 +37,8 @@ interface HudOverlayProps {
   activeRoom: RoomId;
   wallMode: WallMode;
   showLabels: boolean;
+  awningOpen: boolean;
+  constrainToWalls: boolean;
   drawerOpen: boolean;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
@@ -54,12 +58,14 @@ interface HudOverlayProps {
   onSelectRoom: (room: RoomId) => void;
   onCycleWalls: () => void;
   onToggleLabels: () => void;
+  onToggleAwning: () => void;
+  onToggleConstrainToWalls: () => void;
   onResetView: () => void;
   onToggleDrawer: () => void;
   onChangeWardrobeWidth: (cm: number) => void;
   onChangeWardrobeDepth: (cm: number) => void;
   onResetWardrobe: () => void;
-  onTestWardrobe245: () => void;
+  onTestWardrobe275: () => void;
   onApplyBedroomPreset: (presetId: BedroomLayoutPresetId) => void;
   onToggleEditMode: () => void;
   onSelectFurniture: (id: EditableFurnitureId) => void;
@@ -88,15 +94,17 @@ const WALL_MODE_LABELS: Record<WallMode, string> = {
 };
 
 function SeverityIcon({ severity }: { severity: CheckSeverity }) {
-  if (severity === 'collision') return <XCircle size={14} color="var(--status-err)" />;
-  if (severity === 'warning') return <AlertTriangle size={14} color="var(--status-warn)" />;
-  return <CheckCircle2 size={14} color="var(--status-ok)" />;
+  if (severity === 'collision') return <XCircle size={13} color="#ef6b63" />;
+  if (severity === 'warning') return <AlertTriangle size={13} color="#f0a944" />;
+  return <CheckCircle2 size={13} color="#45c48c" />;
 }
 
 export function HudOverlay({
   activeRoom,
   wallMode,
   showLabels,
+  awningOpen,
+  constrainToWalls,
   drawerOpen,
   wardrobeWidthCm,
   wardrobeDepthCm,
@@ -116,12 +124,14 @@ export function HudOverlay({
   onSelectRoom,
   onCycleWalls,
   onToggleLabels,
+  onToggleAwning,
+  onToggleConstrainToWalls,
   onResetView,
   onToggleDrawer,
   onChangeWardrobeWidth,
   onChangeWardrobeDepth,
   onResetWardrobe,
-  onTestWardrobe245,
+  onTestWardrobe275,
   onApplyBedroomPreset,
   onToggleEditMode,
   onSelectFurniture,
@@ -143,6 +153,7 @@ export function HudOverlay({
   onToggleWalkPassthrough,
 }: HudOverlayProps) {
   const [railTab, setRailTab] = useState<'edit' | 'checks'>('edit');
+  const [railHidden, setRailHidden] = useState(false);
   const [isWideScreen, setIsWideScreen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
   );
@@ -161,44 +172,36 @@ export function HudOverlay({
 
   const handleOpenChecks = () => {
     setRailTab('checks');
+    setRailHidden(false);
     onToggleDrawer();
   };
 
   const handleOpenEdit = () => {
     setRailTab('edit');
+    setRailHidden(false);
     onToggleEditMode();
   };
 
-  const showUnifiedRail = isWideScreen && viewMode === 'orbit' && (drawerOpen || editMode);
+  const railActive = isWideScreen && viewMode === 'orbit' && (drawerOpen || editMode);
 
   const checksContent = (
     <div className="drawer-body">
       <section className="param-section">
         <div className="param-section-head">
-          <span className="param-section-title">Armadio ante scorrevoli</span>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button
-              id="btn-test-wardrobe-245"
-              type="button"
-              className="reset-mini-btn"
-              onClick={onTestWardrobe245}
-            >
-              Test 245 cm
+          <span className="param-section-title">Armadio &amp; Balcone</span>
+          <div style={{ display: 'flex', gap: 5 }}>
+            <button id="btn-reset-wardrobe" type="button" className="reset-mini-btn" onClick={onResetWardrobe}>
+              245 cm
             </button>
-            <button
-              id="btn-reset-wardrobe"
-              type="button"
-              className="reset-mini-btn"
-              onClick={onResetWardrobe}
-            >
-              275×62 cm
+            <button id="btn-test-wardrobe-275" type="button" className="reset-mini-btn" onClick={onTestWardrobe275}>
+              275 cm
             </button>
           </div>
         </div>
 
         <div className="slider-row">
           <div className="slider-label-row">
-            <label htmlFor="slider-wardrobe-width">Larghezza</label>
+            <label htmlFor="slider-wardrobe-width">Larghezza armadio</label>
             <span className="slider-val">{wardrobeWidthCm} cm</span>
           </div>
           <input
@@ -211,11 +214,6 @@ export function HudOverlay({
             value={wardrobeWidthCm}
             onChange={(e) => onChangeWardrobeWidth(Number(e.target.value))}
           />
-          <div className="slider-scale-hints">
-            <span>{WARDROBE_DEFAULTS.minWidthCm} cm</span>
-            <span>rif. 275</span>
-            <span>{WARDROBE_DEFAULTS.maxWidthCm} cm</span>
-          </div>
         </div>
 
         <div className="slider-row">
@@ -233,12 +231,18 @@ export function HudOverlay({
             value={wardrobeDepthCm}
             onChange={(e) => onChangeWardrobeDepth(Number(e.target.value))}
           />
-          <div className="slider-scale-hints">
-            <span>{WARDROBE_DEFAULTS.minDepthCm} cm</span>
-            <span>rif. 60–65</span>
-            <span>{WARDROBE_DEFAULTS.maxDepthCm} cm</span>
-          </div>
         </div>
+
+        <button
+          id="btn-drawer-toggle-awning"
+          type="button"
+          className={`edit-mini-toggle full ${awningOpen ? 'is-active' : ''}`}
+          onClick={onToggleAwning}
+          aria-pressed={awningOpen}
+        >
+          <Sun size={12} />
+          <span>Tendone balcone: {awningOpen ? 'APERTO' : 'CHIUSO (default)'}</span>
+        </button>
       </section>
 
       <div className="checks-list">
@@ -257,38 +261,38 @@ export function HudOverlay({
           </div>
         ))}
       </div>
-
-      <div className="drawer-footer-note">
-        Tutte le quote da PDF geometra sono in <code>src/data/floorplan.ts</code>. Le modifiche
-        ai 14 mobili vengono salvate automaticamente in <code>localStorage</code>.
-      </div>
     </div>
   );
 
   return (
     <div className="hud-root">
-      {/* Header superiore compatto */}
+      {/* Header superiore minimale in vetro fumé */}
       <header className="hud-header">
         <div className="brand-card">
-          <div>
-            <div className="brand-title-row">
-              <h1 className="brand-title">Rilievo Appartamento 3D</h1>
-              {isModified && (
-                <span id="badge-layout-modified" className="modified-badge">
-                  Modificato
-                </span>
-              )}
-            </div>
-            <div className="brand-sub">
-              <span className="scale-badge">1:50 · cm</span>
-              <span className="brand-note">
-                Muri finestra 30 cm · Lavatrice 90° · Armadio {wardrobeWidthCm} cm
+          <div className="brand-title-row">
+            <h1 className="brand-title">Appartamento 3D</h1>
+            <span className="scale-badge">1:50</span>
+            {isModified && (
+              <span id="badge-layout-modified" className="modified-badge">
+                Modificato
               </span>
-            </div>
+            )}
           </div>
         </div>
 
         <div className="header-actions">
+          <button
+            id="btn-header-awning"
+            type="button"
+            className={`hud-pill-btn ${awningOpen ? 'is-active' : ''}`}
+            onClick={onToggleAwning}
+            title="Apri/chiudi tendone da sole balcone"
+            aria-pressed={awningOpen}
+          >
+            <Sun size={14} />
+            <span className="header-btn-label">Tendone</span>
+          </button>
+
           <button
             id="btn-verifica-misure"
             type="button"
@@ -303,8 +307,8 @@ export function HudOverlay({
             aria-expanded={drawerOpen}
             aria-controls="verifica-drawer"
           >
-            <Ruler size={15} />
-            <span className="alert-toggle-label">Verifica Misure</span>
+            <Ruler size={14} />
+            <span className="header-btn-label">Misure</span>
             <span className={`alert-count-badge ${worstBadgeSeverity}`}>
               {issueCount > 0 ? issueCount : 'OK'}
             </span>
@@ -312,13 +316,22 @@ export function HudOverlay({
         </div>
       </header>
 
-      {/* Pannello destro unificato (Tablet/Desktop >= 1024px) */}
-      {showUnifiedRail && (
-        <aside
-          id="inspector-rail"
-          className="inspector-rail"
-          aria-label="Pannello laterale modifica e verifica"
+      {/* Chip riapri pannello (quando rail nascosto su tablet landscape >= 1024px) */}
+      {railActive && railHidden && (
+        <button
+          id="btn-show-rail"
+          type="button"
+          className="rail-restore-chip"
+          onClick={() => setRailHidden(false)}
         >
+          <ChevronLeft size={14} />
+          <span>Pannello</span>
+        </button>
+      )}
+
+      {/* Pannello laterale destro snello 312px (Galaxy Tab S11 Ultra & desktop >= 1024px) */}
+      {railActive && !railHidden && (
+        <aside id="inspector-rail" className="inspector-rail" aria-label="Pannello laterale">
           <div className="rail-tabs">
             <button
               id="rail-tab-edit"
@@ -329,8 +342,8 @@ export function HudOverlay({
                 if (!editMode) onToggleEditMode();
               }}
             >
-              <Move size={14} />
-              <span>Modifica mobili</span>
+              <Move size={13} />
+              <span>Mobili</span>
             </button>
             <button
               id="rail-tab-checks"
@@ -341,40 +354,42 @@ export function HudOverlay({
                 if (!drawerOpen) onToggleDrawer();
               }}
             >
-              <Ruler size={14} />
+              <Ruler size={13} />
               <span>Verifica</span>
               <span className={`alert-count-badge ${worstBadgeSeverity}`}>
                 {issueCount > 0 ? issueCount : 'OK'}
               </span>
             </button>
             <button
+              id="btn-hide-rail"
               type="button"
               className="icon-close-btn"
-              onClick={() => {
-                if (drawerOpen) onToggleDrawer();
-                if (editMode) onToggleEditMode();
-              }}
-              aria-label="Chiudi pannello laterale"
+              onClick={() => setRailHidden(true)}
+              title="Nascondi pannello"
+              aria-label="Nascondi pannello laterale"
             >
-              <X size={16} />
+              <X size={14} />
             </button>
           </div>
 
           <div className="rail-content">
-            {((railTab === 'edit' && editMode) || (!drawerOpen && editMode)) &&
-            selectedFurnitureId ? (
+            {((railTab === 'edit' && editMode) || (!drawerOpen && editMode)) && selectedFurnitureId ? (
               <FurnitureEditPanel
                 selectedId={selectedFurnitureId}
                 overrides={overrides}
                 wardrobeWidthCm={wardrobeWidthCm}
                 wardrobeDepthCm={wardrobeDepthCm}
                 activeBedroomPreset={activeBedroomPreset}
+                constrainToWalls={constrainToWalls}
+                awningOpen={awningOpen}
                 itemSeverities={analysis.itemSeverities}
                 canUndo={canUndo}
                 canRedo={canRedo}
                 isEmbeddedInRail={true}
                 onSelectId={onSelectFurniture}
                 onToggleLock={onToggleLockFurniture}
+                onToggleConstrainToWalls={onToggleConstrainToWalls}
+                onToggleAwning={onToggleAwning}
                 onSliderStart={onSliderStart}
                 onSliderEnd={onSliderEnd}
                 onSetOffset={onSetFurnitureOffset}
@@ -396,30 +411,21 @@ export function HudOverlay({
         </aside>
       )}
 
-      {/* Bottom sheet Mobile/Portrait (< 1024px) — Verifica Misure */}
+      {/* Mobile bottom sheet Verifica (< 1024px) */}
       {!isWideScreen && drawerOpen && viewMode === 'orbit' && (
         <>
           <div className="drawer-backdrop" onClick={onToggleDrawer} />
-          <aside
-            id="verifica-drawer"
-            className="check-drawer"
-            aria-label="Verifica misure e tolleranze"
-          >
+          <aside id="verifica-drawer" className="check-drawer" aria-label="Verifica misure">
             <div className="drawer-header">
-              <div>
-                <div className="drawer-title">Verifica Misure &amp; Tolleranze</div>
-                <div className="drawer-subtitle">
-                  Controllo collisioni e muri finestra 30 cm (cm)
-                </div>
-              </div>
+              <div className="drawer-title">Verifica Misure &amp; Balcone</div>
               <button
                 id="btn-close-drawer"
                 type="button"
                 className="icon-close-btn"
                 onClick={onToggleDrawer}
-                aria-label="Chiudi pannello verifica misure"
+                aria-label="Chiudi verifica"
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
             {checksContent}
@@ -427,7 +433,7 @@ export function HudOverlay({
         </>
       )}
 
-      {/* Bottom sheet Mobile/Portrait (< 1024px) — Modifica Mobili collassabile */}
+      {/* Mobile pill compatta Modifica Mobili (< 1024px) */}
       {!isWideScreen && editMode && viewMode === 'orbit' && selectedFurnitureId && (
         <FurnitureEditPanel
           selectedId={selectedFurnitureId}
@@ -435,12 +441,16 @@ export function HudOverlay({
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
           activeBedroomPreset={activeBedroomPreset}
+          constrainToWalls={constrainToWalls}
+          awningOpen={awningOpen}
           itemSeverities={analysis.itemSeverities}
           canUndo={canUndo}
           canRedo={canRedo}
           isEmbeddedInRail={false}
           onSelectId={onSelectFurniture}
           onToggleLock={onToggleLockFurniture}
+          onToggleConstrainToWalls={onToggleConstrainToWalls}
+          onToggleAwning={onToggleAwning}
           onSliderStart={onSliderStart}
           onSliderEnd={onSliderEnd}
           onSetOffset={onSetFurnitureOffset}
@@ -457,7 +467,7 @@ export function HudOverlay({
         />
       )}
 
-      {/* Controlli modalità "Cammina" oppure dock inferiore standard */}
+      {/* Walk mode oppure dock inferiore minimale */}
       {viewMode === 'walk' ? (
         <WalkControlsOverlay
           activePreset={walkPreset}
@@ -471,12 +481,6 @@ export function HudOverlay({
         />
       ) : (
         <footer className="hud-bottom">
-          <div className="hint-strip">
-            {editMode
-              ? 'Tocca o trascina un mobile (anche con stilo) · Quota live al muro/ostacolo più vicino'
-              : 'Trascina per ruotare 360° · Pizzica / scorri per zoom · Tocca una stanza per mettere a fuoco'}
-          </div>
-
           <nav className="dock-scroll" aria-label="Controlli vista 3D">
             <div className="dock-bar">
               <div className="dock-group">
@@ -501,10 +505,9 @@ export function HudOverlay({
                   type="button"
                   className={`dock-btn ${editMode ? 'is-active' : ''}`}
                   onClick={handleOpenEdit}
-                  title="Seleziona e sposta i 14 mobili"
                 >
-                  <Move size={15} />
-                  <span>Modifica mobili</span>
+                  <Move size={14} />
+                  <span>Modifica</span>
                 </button>
 
                 <button
@@ -512,21 +515,13 @@ export function HudOverlay({
                   type="button"
                   className="dock-btn"
                   onClick={onToggleWalkMode}
-                  title="Entra in modalità camminata in prima persona (FOV 82°)"
                 >
-                  <Footprints size={15} />
+                  <Footprints size={14} />
                   <span>Cammina</span>
                 </button>
 
-                <button
-                  id="btn-toggle-walls"
-                  type="button"
-                  className="dock-btn"
-                  onClick={onCycleWalls}
-                  title="Cambia visibilità pareti"
-                >
-                  {wallMode === 'hidden' ? <EyeOff size={15} /> : <Layers size={15} />}
-                  <span>Pareti</span>
+                <button id="btn-toggle-walls" type="button" className="dock-btn" onClick={onCycleWalls}>
+                  {wallMode === 'hidden' ? <EyeOff size={14} /> : <Layers size={14} />}
                   <span className="dock-btn-meta">{WALL_MODE_LABELS[wallMode]}</span>
                 </button>
 
@@ -535,21 +530,13 @@ export function HudOverlay({
                   type="button"
                   className={`dock-btn ${showLabels ? 'is-toggled' : ''}`}
                   onClick={onToggleLabels}
-                  title="Mostra/nascondi etichette"
+                  title="Etichette"
                 >
-                  {showLabels ? <Tag size={15} /> : <Eye size={15} />}
-                  <span>Etichette</span>
+                  {showLabels ? <Tag size={14} /> : <Eye size={14} />}
                 </button>
 
-                <button
-                  id="btn-reset-view"
-                  type="button"
-                  className="dock-btn"
-                  onClick={onResetView}
-                  title="Reimposta vista completa"
-                >
-                  <RotateCcw size={15} />
-                  <span>Reset</span>
+                <button id="btn-reset-view" type="button" className="dock-btn" onClick={onResetView} title="Reset vista">
+                  <RotateCcw size={14} />
                 </button>
               </div>
             </div>

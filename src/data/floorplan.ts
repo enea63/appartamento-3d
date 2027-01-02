@@ -2,11 +2,11 @@
  * Dati metrici del rilievo architettonico dell'appartamento (unità in CENTIMETRI, scala 1:50).
  * Base geometrica: pianta PDF del geometra `piante_appartamentino_Antonio.pdf`
  *                  + rilievo quotato IMG-20261231-WA0000.jpg (107392_3.jpg)
- * Riferimento arredi: vista 3D arredata 1798827397983.jpg (image_10d06a75-bbdd-448e-896d-282269be864e.jpg)
+ * Riferimento finiture bagno: lastre beige/tortora + fascia centrale a listelli (106629.jpg)
  *
  * Sistema di coordinate:
- * - X: Ovest → Est  (-18 .. 823 cm) [0 = filo interno parete Ovest tratto basso Cucina]
- * - Z: Nord  → Sud  (-153 .. 372 cm) [0 = filo interno parete Nord Cucina/Bagno, 372 = filo interno parete Sud]
+ * - X: Ovest → Est  (-48 .. 843 cm) [0 = filo interno parete Ovest tratto basso Cucina]
+ * - Z: Nord  → Sud  (-153 .. 392 cm) [0 = filo interno parete Nord Cucina/Bagno, 372 = filo interno parete Sud]
  * - Y: Quota verticale (0 .. 270 cm)
  */
 
@@ -18,13 +18,14 @@ export type FurnitureRoomId = 'camera' | 'bagno' | 'cucina';
 export type WallMode = 'full' | 'cutaway' | 'hidden';
 export type ViewMode = 'orbit' | 'walk';
 export type WalkPresetId = 'ingresso' | 'cucina' | 'bagno' | 'camera' | 'davanti-armadio';
-export type BedroomLayoutPresetId = 'armadio-275' | 'scambio-divano-245';
+export type BedroomLayoutPresetId = 'armadio-245' | 'test-armadio-275';
 export type CheckSeverity = 'ok' | 'warning' | 'collision';
 
 export type EditableFurnitureId =
   | 'wardrobe'
   | 'bed'
   | 'daybed'
+  | 'wallMirror'
   | 'pcDesk'
   | 'pcChair'
   | 'bookcase'
@@ -95,6 +96,7 @@ export interface ApartmentAnalysis {
   checks: ClearanceCheck[];
   wardrobeSeverity: CheckSeverity;
   itemSeverities: Record<EditableFurnitureId, CheckSeverity>;
+  parkedOutsideIds: EditableFurnitureId[];
   warningCount: number;
   collisionCount: number;
   gaps: {
@@ -121,7 +123,7 @@ export interface EditableFurnitureMeta {
   defaultLocked?: boolean;
 }
 
-export const LAYOUT_STORAGE_KEY = 'appartamento3d_layout_v1';
+export const LAYOUT_STORAGE_KEY = 'appartamento3d_layout_v5';
 
 // ---------------------------------------------------------------------------
 // Costanti generali di struttura (cm) — muri finestra 30 cm da PDF geometra
@@ -129,11 +131,11 @@ export const LAYOUT_STORAGE_KEY = 'appartamento3d_layout_v1';
 
 export const STRUCTURE = {
   wallHeightCm: 270,
-  cutawayWallHeightCm: 92,
+  cutawayWallHeightCm: 130, // Mostra mazzette, davanzali e fascia listelli bagno (98..140 cm)
   wallExtCm: 20,
-  windowWallCm: 30,     // Spessore muri esterni finestra (PDF geometra: 0.300 m)
-  windowRevealCm: 11,   // Mazzetta / spalla interna di rientranza finestra (PDF: 0.110 m)
-  windowFrameCm: 8,     // Spessore infisso (PDF: 0.080 m)
+  windowWallCm: 30,
+  windowRevealCm: 11,
+  windowFrameCm: 8,
   wallIntCm: 10,
   slabThicknessCm: 18,
   floorFinishCm: 1.5,
@@ -141,19 +143,32 @@ export const STRUCTURE = {
   centerCm: [405, 0, 128] as [number, number, number],
 } as const;
 
+// Envelope esterno dell'appartamento (usato per rilevare mobili parcheggiati fuori sagoma)
+export const APARTMENT_OUTER_BOUNDS: Rect2D = {
+  x: -52,
+  z: -156,
+  w: 900, // fino a x = 848
+  d: 552, // fino a z = 396
+};
+
 // ---------------------------------------------------------------------------
 // Stanze e vani secondo rilievo CAD quotato (cm)
 // ---------------------------------------------------------------------------
 
 export const ROOMS = {
+  /**
+   * Balcone superiore chiuso lateralmente dai muri reali Ovest (x=-18) ed Est (x=488):
+   * ringhiera STRETTAMENTE DRITTA/LINEARE sul solo lato frontale Nord (NO angolo / NO L).
+   */
   balcone: {
     id: 'balcone',
     label: 'Balcone',
-    x: 25,
-    z: -125, // traslato di 10 cm a Nord per appoggiarsi al filo esterno z=-30 del muro finestra da 30 cm
-    w: 473,
-    d: 95,
+    x: -18,
+    z: -148,
+    w: 506,
+    d: 118,
     railingHeightCm: 105,
+    railingSide: 'north-only' as const,
   },
   cucina: {
     id: 'cucina' as const,
@@ -198,6 +213,33 @@ export const ROOMS = {
     pcNicheDepthCm: 60,
     westWallCm: 250,
     labelPosCm: [635, 22, 65] as [number, number, number],
+  },
+} as const;
+
+// ---------------------------------------------------------------------------
+// Elementi esterni balcone: caldaia murale bianca (sinistra portafinestra) + tendone
+// ---------------------------------------------------------------------------
+
+export const EXTERIOR_FEATURES = {
+  /** Caldaia murale bianca subito a SINISTRA uscendo dalla portafinestra della cucina (x=72) */
+  boiler: {
+    x: 18,
+    z: -58,
+    w: 42,
+    d: 28,
+    h: 72,
+    bottomCm: 112,
+  },
+  /** Tendone da sole esterno fissato in alto sul balcone (CHIUSO/ARROTOLATO di default) */
+  awning: {
+    x: -12,
+    z: -43,
+    w: 494,
+    cassetteH: 14,
+    cassetteD: 14,
+    y: 242,
+    extendedDepthCm: 102,
+    defaultOpen: false,
   },
 } as const;
 
@@ -253,7 +295,6 @@ export const WINDOW_WALLS = {
     openingX: 330,
     sillCm: 102,
     heightCm: 128,
-    /** Nicchia sottofinestra profonda 9 cm dentro muro da 30 cm (schienale esterno 21 cm) */
     niche: { x: 333, z: -9, w: 69, d: 9, h: 98 },
     innerSill: { x: 329, z: -11, w: 77, d: 13, y: 99, h: 3 },
   },
@@ -271,7 +312,6 @@ export const WINDOW_WALLS = {
     openingX: 573,
     sillCm: 95,
     heightCm: 140,
-    /** Nicchia sottofinestra profonda 8 cm dentro muro da 30 cm (schienale esterno 22 cm) */
     niche: { x: 577, z: -131, w: 114, d: 8, h: 92 },
     innerSill: { x: 572, z: -134, w: 124, d: 13.5, y: 92.5, h: 3 },
   },
@@ -295,12 +335,14 @@ export const CAMERA_DOOR_SWING_RECT: Rect2D = {
 };
 
 // ---------------------------------------------------------------------------
-// Collider completi muri (inclusi muri finestra 30 cm, spalle, nicchia PC, pilastri)
+// Collider completi muri (spalle chiuse sinistre, muri laterali balcone, muri finestra 30 cm)
 // ---------------------------------------------------------------------------
 
 export const WALL_COLLIDERS: WallCollider[] = [
-  // Cucina parete Nord (sp. 30 cm: spalla Ovest 47 + luce 75 + spalla Est 123)
-  { id: 'cuc-n-shoulder-w', label: 'Spalla Ovest portafinestra Cucina (47 cm)', x: 5, z: -30, w: 67, d: 30, isWindowWall: true },
+  // Chiusura laterale Ovest balcone + spalla sinistra chiusa finestra Cucina
+  { id: 'balc-west-wall', label: 'Muro laterale Ovest balcone', x: -48, z: -153, w: 30, d: 165 },
+  { id: 'balc-rail-north', label: 'Ringhiera frontale Nord balcone', x: -18, z: -150, w: 506, d: 8 },
+  { id: 'cuc-n-shoulder-w', label: 'Spalla Ovest portafinestra Cucina (chiusa)', x: -48, z: -30, w: 120, d: 30, isWindowWall: true },
   { id: 'cuc-n-opening', label: 'Portafinestra Cucina (75 cm)', x: 72, z: -30, w: 75, d: 30, isWindowWall: true },
   { id: 'cuc-n-shoulder-e', label: 'Spalla Est portafinestra Cucina (123 cm)', x: 147, z: -30, w: 123, d: 30, isWindowWall: true },
   // Cucina rientranza sinistra (43 / 12 / 18 / 80 cm)
@@ -313,11 +355,11 @@ export const WALL_COLLIDERS: WallCollider[] = [
   { id: 'bag-n-shoulder-w', label: 'Spalla Ovest finestra Bagno (50 cm)', x: 280, z: -30, w: 50, d: 30, isWindowWall: true },
   { id: 'bag-n-sill-back', label: 'Muro sottofinestra Bagno (nicchia 9 cm)', x: 330, z: -30, w: 75, d: 21, isWindowWall: true },
   { id: 'bag-n-shoulder-e', label: 'Spalla Est finestra Bagno (43 cm)', x: 405, z: -30, w: 43, d: 30, isWindowWall: true },
-  { id: 'bag-cam-bridge', label: 'Setto tra Bagno e nicchia Camera', x: 448, z: -30, w: 70, d: 30 },
-  // Camera proiezione Nord (parete Nord 296 cm sp. 30 cm: 55/122/119, nicchia PC 156×60, lato Est 123/9 cm)
-  { id: 'cam-pc-west', label: 'Parete Ovest nicchia PC (156 cm)', x: 498, z: -153, w: 20, d: 186 },
-  { id: 'cam-pc-step', label: 'Spalla Sud nicchia PC (60 cm)', x: 448, z: 13, w: 70, d: 20 },
-  { id: 'cam-n-shoulder-w', label: 'Spalla Ovest finestra Camera (55 cm)', x: 498, z: -153, w: 75, d: 30, isWindowWall: true },
+  // Blocco murario pieno tra Bagno e nicchia PC (chiude qualsiasi cavità)
+  { id: 'bag-cam-bridge', label: 'Setto pieno Bagno/Nicchia Camera', x: 448, z: -30, w: 70, d: 63 },
+  // Camera proiezione Nord (parete Ovest nicchia PC 30 cm + parete Nord 296 cm sp. 30 cm: 55/122/119)
+  { id: 'cam-pc-west', label: 'Parete Ovest nicchia PC / Est balcone', x: 488, z: -153, w: 30, d: 186 },
+  { id: 'cam-n-shoulder-w', label: 'Spalla Ovest finestra Camera (55 cm)', x: 488, z: -153, w: 85, d: 30, isWindowWall: true },
   { id: 'cam-n-sill-back', label: 'Muro sottofinestra Camera (nicchia 8 cm)', x: 573, z: -153, w: 122, d: 22, isWindowWall: true },
   { id: 'cam-n-shoulder-e', label: 'Spalla Est finestra Camera (119 cm)', x: 695, z: -153, w: 139, d: 30, isWindowWall: true },
   { id: 'cam-e-upper', label: 'Parete Est alta Camera (123 cm)', x: 814, z: -123, w: 20, d: 123 },
@@ -344,7 +386,6 @@ export const WALL_COLLIDERS: WallCollider[] = [
 // ---------------------------------------------------------------------------
 
 export const KITCHEN_FURNITURE = {
-  /** Parete Est: x = 210..270 (prof. 60 cm), z = 2..282 (lunghezza 280 cm) — bloccata di default */
   linearRun: {
     wallSide: 'east' as const,
     x: 210,
@@ -363,31 +404,15 @@ export const KITCHEN_FURNITURE = {
       { id: 'cottura', label: 'Piano cottura gas + cappa', z: 202, lengthCm: 80, kind: 'hob' as const },
     ],
   },
-  fridge: {
-    x: -14,
-    z: 16,
-    w: 60,
-    d: 65,
-    h: 190,
-  },
-  table: {
-    x: -10,
-    z: 145,
-    w: 90,
-    d: 80,
-    h: 75,
-  },
+  fridge: { x: -14, z: 16, w: 60, d: 65, h: 190 },
+  table: { x: -10, z: 145, w: 90, d: 80, h: 75 },
 } as const;
 
 // ---------------------------------------------------------------------------
-// Arredi — Bagno (termosifone incassato + WC/bidet vicino finestra + lavatrice 90°)
+// Arredi — Bagno (doccia WALK-IN vetro solo 120 cm + soffione parete opposta + accessori)
 // ---------------------------------------------------------------------------
 
 export const BATHROOM_FURNITURE = {
-  /**
-   * Termosifone sotto finestra incassato nella nicchia da 9 cm del muro da 30 cm:
-   * sporge solo 1.5 cm nella stanza (z = 0..1.5), praticamente a filo muro.
-   */
   radiator: {
     x: 336,
     z: -8.5,
@@ -398,7 +423,7 @@ export const BATHROOM_FURNITURE = {
     nicheDepthCm: 9,
     protrusionCm: 1.5,
   },
-  /** Lavatrice in angolo NW, ruotata di 90°: schienale su parete Ovest, oblò rivolto a EST (+X) */
+  /** Lavatrice NW ruotata di 90°: schienale su parete Ovest, oblò rivolto a EST (+X) */
   washingMachine: {
     x: 282,
     z: 8,
@@ -410,24 +435,49 @@ export const BATHROOM_FURNITURE = {
   },
   /** Mobile lavabo sospeso su parete Ovest */
   sink: { x: 282, z: 86, w: 42, d: 64, h: 84 },
-  /** WC spostato più vicino alla finestra Nord (z = 22..60) */
-  wc: { x: 396, z: 22, w: 52, d: 38, h: 42 },
-  /** Bidet spostato più vicino al WC per aumentare il respiro dalla doccia (36 cm liberi!) */
-  bidet: { x: 396, z: 78, w: 52, d: 38, h: 40 },
-  /** Doccia rettangolare 120 × 80 cm in angolo Sud-Est */
-  shower: { x: 368, z: 152, w: 80, d: 120, trayHeightCm: 5, glassHeightCm: 200 },
+  /** WC spostato vicino finestra Nord (z = 18..56) */
+  wc: { x: 396, z: 18, w: 52, d: 38, h: 42 },
+  /** Bidet vicino WC: lascia ben 42 cm liberi per l'ingresso walk-in alla doccia! */
+  bidet: { x: 396, z: 72, w: 52, d: 38, h: 40 },
+  /** Doccia WALK-IN 120 × 80 cm: solo vetro fisso lato lungo Ovest (120 cm), soffione su parete Sud opposta */
+  shower: {
+    x: 368,
+    z: 152,
+    w: 80,
+    d: 120,
+    trayHeightCm: 4.5,
+    glassHeightCm: 200,
+    walkIn: true,
+    glassSide: 'west-120' as const,
+    headWall: 'south-80' as const,
+  },
+  /** Accessori realistici nero opaco / acciaio spazzolato */
+  accessories: {
+    robeHooks: {
+      x: 445.5,
+      z1: 128,
+      z2: 140,
+      y: 162,
+    },
+    towelHolder: {
+      x: 280,
+      z: 158,
+      d: 26,
+      y: 94,
+    },
+  },
 } as const;
 
 // ---------------------------------------------------------------------------
-// Arredi — Camera (TV e comò ESCLUSI)
+// Arredi — Camera (nuova disposizione: armadio 245 cm di lato al letto, divano a nicchia PC,
+// specchio da parete sul lato opposto del divano, monitor 27" sospesi + canalina cavi)
 // ---------------------------------------------------------------------------
 
-/** Armadio 2 ante scorrevoli a specchio (base su parete Sud ancorato a blocco SE 18 cm xEnd=805) */
 export const WARDROBE_DEFAULTS = {
   xEnd: 805,
   zEnd: 372,
-  widthCm: 275,     // misura base richiesta
-  testWidthCm: 245, // misura alternativa / scambio parete Ovest 250 cm
+  widthCm: 245,     // misura base richiesta v5 (0 collisioni / 0 avvisi!)
+  altTestWidthCm: 275, // misura alternativa testabile via slider o preset
   depthCm: 62,
   heightCm: 240,
   minWidthCm: 240,
@@ -437,9 +487,8 @@ export const WARDROBE_DEFAULTS = {
 } as const;
 
 export const BEDROOM_FURNITURE = {
-  /** Termosifone incassato nella nicchia sottofinestra Camera (prof. 8 cm, sporge 3 cm) */
   radiator: { x: 580, z: -130, w: 108, d: 10, h: 64, bottomCm: 15, nicheDepthCm: 8, protrusionCm: 3 },
-  /** Nicchia PC 156 × 60 cm in angolo Nord-Ovest con doppio monitor 27" */
+  /** Nicchia PC 156 × 60 cm con doppio monitor 27" sospeso su braccio doppio + canalina portacavi */
   pcNiche: {
     x: 518,
     z: -120,
@@ -451,47 +500,48 @@ export const BEDROOM_FURNITURE = {
     monitorWidthCm: 61,
     monitorHeightCm: 36,
   },
-  /** Sedia PC ergonomica — ora arredo indipendente e selezionabile */
-  pcChair: {
-    x: 576,
-    z: -71,
-    w: 52,
-    d: 52,
-    h: 106,
-  },
+  pcChair: { x: 576, z: -71, w: 52, d: 52, h: 106 },
   /** Libreria ad angolo / L per manga in angolo Nord-Est (staccata 42 cm dal termosifone) */
   mangaBookcase: {
     northArm: { x: 730, z: -123, w: 84, d: 26, h: 215 },
     eastArm: { x: 788, z: -97, w: 26, d: 94, h: 215 },
   },
-  /** Letto matrimoniale con testiera su parete Est (372 cm) */
+  /** Letto matrimoniale con testiera su parete Est (centrato a z=78..244 -> 66 cm davanti armadio 245!) */
   bed: {
     x: 623,
-    z: 92,
+    z: 78,
     w: 200,
     d: 166,
     frameHeightCm: 32,
     mattressHeightCm: 22,
     headboardHeightCm: 102,
   },
-  /** 2 mensoline sospese laterali (nessun comodino a terra) */
+  /** 2 mensoline sospese laterali */
   floatingShelves: [
-    { x: 795, z: 54, w: 28, d: 34, y: 54, thicknessCm: 3.6 },
-    { x: 795, z: 262, w: 28, d: 34, y: 54, thicknessCm: 3.6 },
+    { x: 795, z: 40, w: 28, d: 34, y: 54, thicknessCm: 3.6 },
+    { x: 795, z: 248, w: 28, d: 34, y: 54, thicknessCm: 3.6 },
   ],
-  /** Lettino / divano compatto 190 × 85 cm lungo la parete Ovest (250 cm) */
+  /** Lettino / divano compatto 190 × 85 cm attaccato alla rientranza della parete scrivania PC (z=33) */
   daybed: {
     x: 458,
-    z: 60,
+    z: 34,
     w: 85,
     d: 190,
     seatHeightCm: 42,
     backHeightCm: 74,
   },
+  /** Specchio da parete a figura intera (48 × 178 cm) sul lato opposto del divano rispetto alla scrivania PC */
+  wallMirror: {
+    x: 458.5,
+    z: 230,
+    w: 7,
+    d: 48,
+    h: 178,
+  },
 } as const;
 
 // ---------------------------------------------------------------------------
-// Metadati arredi modificabili — TUTTI i 14 arredi dell'appartamento
+// Metadati arredi modificabili — TUTTI i 15 arredi dell'appartamento
 // ---------------------------------------------------------------------------
 
 export const EDITABLE_FURNITURE_META: EditableFurnitureMeta[] = [
@@ -499,6 +549,7 @@ export const EDITABLE_FURNITURE_META: EditableFurnitureMeta[] = [
   { id: 'wardrobe', label: 'Armadio specchio', room: 'Camera', roomId: 'camera', heightCm: WARDROBE_DEFAULTS.heightCm },
   { id: 'bed', label: 'Letto + mensole', room: 'Camera', roomId: 'camera', heightCm: BEDROOM_FURNITURE.bed.headboardHeightCm },
   { id: 'daybed', label: 'Lettino / Divano', room: 'Camera', roomId: 'camera', heightCm: BEDROOM_FURNITURE.daybed.backHeightCm },
+  { id: 'wallMirror', label: 'Specchio parete', room: 'Camera', roomId: 'camera', heightCm: BEDROOM_FURNITURE.wallMirror.h },
   { id: 'pcDesk', label: 'Scrivania PC', room: 'Camera', roomId: 'camera', heightCm: 120 },
   { id: 'pcChair', label: 'Sedia PC', room: 'Camera', roomId: 'camera', heightCm: BEDROOM_FURNITURE.pcChair.h },
   { id: 'bookcase', label: 'Libreria manga L', room: 'Camera', roomId: 'camera', heightCm: BEDROOM_FURNITURE.mangaBookcase.northArm.h },
@@ -507,7 +558,7 @@ export const EDITABLE_FURNITURE_META: EditableFurnitureMeta[] = [
   { id: 'wc', label: 'WC', room: 'Bagno', roomId: 'bagno', heightCm: BATHROOM_FURNITURE.wc.h },
   { id: 'bidet', label: 'Bidet', room: 'Bagno', roomId: 'bagno', heightCm: BATHROOM_FURNITURE.bidet.h },
   { id: 'sink', label: 'Lavabo bagno', room: 'Bagno', roomId: 'bagno', heightCm: BATHROOM_FURNITURE.sink.h },
-  { id: 'shower', label: 'Doccia 120×80', room: 'Bagno', roomId: 'bagno', heightCm: BATHROOM_FURNITURE.shower.glassHeightCm + BATHROOM_FURNITURE.shower.trayHeightCm },
+  { id: 'shower', label: 'Doccia walk-in 120×80', room: 'Bagno', roomId: 'bagno', heightCm: BATHROOM_FURNITURE.shower.glassHeightCm + BATHROOM_FURNITURE.shower.trayHeightCm },
   // Cucina
   { id: 'table', label: 'Tavolo cucina', room: 'Cucina', roomId: 'cucina', heightCm: KITCHEN_FURNITURE.table.h },
   { id: 'fridge', label: 'Frigorifero', room: 'Cucina', roomId: 'cucina', heightCm: KITCHEN_FURNITURE.fridge.h },
@@ -523,7 +574,7 @@ export function isFurnitureLocked(id: EditableFurnitureId, overrides: FurnitureO
 }
 
 // ---------------------------------------------------------------------------
-// Preset rapidi di confronto Camera (1 tap)
+// Preset rapidi Camera (245 cm di default di lato al letto vs test 275 cm)
 // ---------------------------------------------------------------------------
 
 export const BEDROOM_LAYOUT_PRESETS: Array<{
@@ -535,20 +586,20 @@ export const BEDROOM_LAYOUT_PRESETS: Array<{
   description: string;
 }> = [
   {
-    id: 'armadio-275',
-    label: 'Armadio 275 cm',
-    shortLabel: 'Armadio 275',
-    wardrobeWidthCm: 275,
-    wardrobeDepthCm: 62,
-    description: 'Armadio 275×62 cm su parete Sud, divano su parete Ovest 250 cm.',
-  },
-  {
-    id: 'scambio-divano-245',
-    label: 'Scambio Divano + Armadio 245 cm',
-    shortLabel: 'Scambio 245',
+    id: 'armadio-245',
+    label: 'Armadio 245 cm',
+    shortLabel: '245 cm',
     wardrobeWidthCm: 245,
     wardrobeDepthCm: 62,
-    description: 'Armadio 245×62 cm su parete Ovest 250 cm (+5 cm margine), divano su parete Sud.',
+    description: 'Armadio 245×62 cm di lato al letto (0 avvisi, porta 80 cm libera +22 cm).',
+  },
+  {
+    id: 'test-armadio-275',
+    label: 'Test 275 cm',
+    shortLabel: '275 cm',
+    wardrobeWidthCm: 275,
+    wardrobeDepthCm: 62,
+    description: 'Verifica ingombro armadio 275×62 cm rispetto all’arco porta da 80 cm.',
   },
 ];
 
@@ -557,7 +608,6 @@ export function applyBedroomPreset(
   currentOverrides: FurnitureOverrides
 ): { wardrobeWidthCm: number; wardrobeDepthCm: number; overrides: FurnitureOverrides } {
   const next: FurnitureOverrides = {};
-  // Mantieni le modifiche di Bagno e Cucina e lo stato di blocco dei mobili Camera
   for (const meta of EDITABLE_FURNITURE_META) {
     const cur = currentOverrides[meta.id];
     if (meta.roomId !== 'camera') {
@@ -566,40 +616,8 @@ export function applyBedroomPreset(
       next[meta.id] = { dxCm: 0, dzCm: 0, rotDeg: 0, locked: cur.locked };
     }
   }
-
-  if (presetId === 'scambio-divano-245') {
-    // Armadio 245×62 cm ruotato sulla parete Ovest 250 cm (specchi verso Est +X):
-    // Base (560..805, 310..372, c=682.5, 341) -> rotated -90° eff (62×245) -> AABB (458.5..520.5, 33.5..278.5)
-    next.wardrobe = {
-      ...(next.wardrobe ?? ZERO_TRANSFORM),
-      dxCm: -193,
-      dzCm: -185,
-      rotDeg: -90,
-    };
-    // Lettino/divano 190×85 cm sulla parete Sud (schienale Sud, guarda Nord -Z):
-    // Base (458..543, 60..250, c=500.5, 155) -> rotated +90° eff (190×85) -> AABB (575.5..765.5, 286.5..371.5)
-    next.daybed = {
-      ...(next.daybed ?? ZERO_TRANSFORM),
-      dxCm: 170,
-      dzCm: 174,
-      rotDeg: 90,
-    };
-    // Letto traslato di 22 cm a Nord per aumentare il passaggio con il divano a Sud (50.5 cm)
-    next.bed = {
-      ...(next.bed ?? ZERO_TRANSFORM),
-      dxCm: 0,
-      dzCm: -22,
-      rotDeg: 0,
-    };
-    return {
-      wardrobeWidthCm: 245,
-      wardrobeDepthCm: 62,
-      overrides: next,
-    };
-  }
-
   return {
-    wardrobeWidthCm: WARDROBE_DEFAULTS.widthCm,
+    wardrobeWidthCm: presetId === 'test-armadio-275' ? 275 : 245,
     wardrobeDepthCm: WARDROBE_DEFAULTS.depthCm,
     overrides: next,
   };
@@ -626,6 +644,13 @@ export function getBaseFurnitureRect(
         z: BEDROOM_FURNITURE.daybed.z,
         w: BEDROOM_FURNITURE.daybed.w,
         d: BEDROOM_FURNITURE.daybed.d,
+      };
+    case 'wallMirror':
+      return {
+        x: BEDROOM_FURNITURE.wallMirror.x,
+        z: BEDROOM_FURNITURE.wallMirror.z,
+        w: BEDROOM_FURNITURE.wallMirror.w,
+        d: BEDROOM_FURNITURE.wallMirror.d,
       };
     case 'pcDesk':
       return {
@@ -737,6 +762,52 @@ export function getTransformedItemRect(
   );
 }
 
+/** Vero se il mobile è stato "parcheggiato" completamente fuori dalla sagoma esterna dell'appartamento */
+export function isParkedOutsideApartment(rect: Rect2D): boolean {
+  const b = APARTMENT_OUTER_BOUNDS;
+  return (
+    rect.x + rect.w < b.x ||
+    rect.x > b.x + b.w ||
+    rect.z + rect.d < b.z ||
+    rect.z > b.z + b.d
+  );
+}
+
+/**
+ * Se `Vincola ai muri` è attivo, impedisce al mobile di attraversare i muri (scivolamento su X e Z).
+ * Quando è spento (DEFAULT), restituisce sempre il movimento richiesto libero anche fuori casa.
+ */
+export function clampTransformToWalls(
+  id: EditableFurnitureId,
+  targetDx: number,
+  targetDz: number,
+  rotDeg: number,
+  prevDx: number,
+  prevDz: number,
+  wardrobeWidthCm: number,
+  wardrobeDepthCm: number
+): { dxCm: number; dzCm: number } {
+  const base = getBaseFurnitureRect(id, wardrobeWidthCm, wardrobeDepthCm);
+  const hitsWall = (dx: number, dz: number) => {
+    const r = getTransformedRect(base, { dxCm: dx, dzCm: dz, rotDeg });
+    return WALL_COLLIDERS.some((w) => {
+      const d = rectDistanceCm(r, w);
+      return d.overlap && d.gap < -1.0;
+    });
+  };
+
+  if (!hitsWall(targetDx, targetDz)) {
+    return { dxCm: targetDx, dzCm: targetDz };
+  }
+  if (!hitsWall(targetDx, prevDz)) {
+    return { dxCm: targetDx, dzCm: prevDz };
+  }
+  if (!hitsWall(prevDx, targetDz)) {
+    return { dxCm: prevDx, dzCm: targetDz };
+  }
+  return { dxCm: prevDx, dzCm: prevDz };
+}
+
 // ---------------------------------------------------------------------------
 // Preset camera orbitale e preset modalità "Cammina" (altezza occhi 165 cm, FOV 82°)
 // ---------------------------------------------------------------------------
@@ -745,36 +816,36 @@ export const CAMERA_PRESETS: CameraPreset[] = [
   {
     id: 'full',
     label: 'Vista completa',
-    positionCm: [410, 770, 960],
-    targetCm: [405, 25, 128],
+    positionCm: [405, 810, 990],
+    targetCm: [405, 30, 118],
     fov: 38,
   },
   {
     id: 'cucina',
     label: 'Cucina',
-    positionCm: [-170, 350, 520],
-    targetCm: [130, 65, 175],
+    positionCm: [-175, 370, 520],
+    targetCm: [120, 68, 160],
     fov: 40,
   },
   {
     id: 'bagno',
     label: 'Bagno',
-    positionCm: [364, 430, 430],
-    targetCm: [364, 55, 136],
+    positionCm: [364, 460, 445],
+    targetCm: [364, 68, 136],
     fov: 38,
   },
   {
     id: 'camera',
     label: 'Camera',
-    positionCm: [640, 560, 640],
-    targetCm: [645, 65, 126],
+    positionCm: [635, 585, 665],
+    targetCm: [635, 68, 120],
     fov: 40,
   },
   {
     id: 'disimpegno',
     label: 'Disimpegno',
-    positionCm: [364, 340, 610],
-    targetCm: [364, 40, 320],
+    positionCm: [364, 360, 620],
+    targetCm: [364, 48, 320],
     fov: 38,
   },
 ];
@@ -840,7 +911,6 @@ function closestPointsBetweenRects(
     };
   }
 
-  // Intervalli sovrapposti su X: segmento verticale
   const overlapXMin = Math.max(a.x, b.x);
   const overlapXMax = Math.min(a.x + a.w, b.x + b.w);
   if (overlapXMax >= overlapXMin) {
@@ -855,7 +925,6 @@ function closestPointsBetweenRects(
     };
   }
 
-  // Intervalli sovrapposti su Z: segmento orizzontale
   const overlapZMin = Math.max(a.z, b.z);
   const overlapZMax = Math.min(a.z + a.d, b.z + b.d);
   if (overlapZMax >= overlapZMin) {
@@ -870,7 +939,6 @@ function closestPointsBetweenRects(
     };
   }
 
-  // Angolo contro angolo
   const xA = aCx < bCx ? a.x + a.w : a.x;
   const zA = aCz < bCz ? a.z + a.d : a.z;
   const xB = aCx < bCx ? b.x : b.x + b.w;
@@ -898,19 +966,16 @@ export function getWardrobeRect(wardrobeWidthCm: number, wardrobeDepthCm: number
   };
 }
 
-/** Rettangolo della sporgenza reale in stanza del termosifone incassato del bagno */
 export function getBathRadiatorProtrusionRect(): Rect2D {
   const r = BATHROOM_FURNITURE.radiator;
   return { x: r.x, z: 0, w: r.w, d: r.protrusionCm };
 }
 
-/** Rettangolo della sporgenza reale in stanza del termosifone incassato della camera */
 export function getCamRadiatorProtrusionRect(): Rect2D {
   const r = BEDROOM_FURNITURE.radiator;
   return { x: r.x, z: -123, w: r.w, d: r.protrusionCm };
 }
 
-/** Area 45 cm di apertura oblò davanti alla lavatrice (ruota insieme alla lavatrice) */
 export function getWasherDoorClearanceRect(washerRect: Rect2D, rotDeg = 0): Rect2D {
   const d = BATHROOM_FURNITURE.washingMachine.doorSwingClearanceCm;
   const rad = ((rotDeg % 360) * Math.PI) / 180;
@@ -936,13 +1001,6 @@ export function getWalkFurnitureObstacles(
   );
 }
 
-/**
- * Calcola la distanza live in 3D tra il mobile selezionato e il muro/ostacolo più vicino.
- * Priorità:
- * 1) Eventuale collisione reale (< -1 cm) — mostrata in rosso.
- * 2) Altrimenti l'ostacolo non a filo più vicino (> 1.2 cm) così un mobile appoggiato al muro
- *    mostra lo spazio utile verso il prossimo ostacolo reale (es. Bidet ↔ Doccia 36 cm).
- */
 export function getNearestObstacleMeasurement(
   id: EditableFurnitureId,
   wardrobeWidthCm: number,
@@ -953,7 +1011,6 @@ export function getNearestObstacleMeasurement(
   const candidates: Array<{ label: string; rect: Rect2D; skipIfZero?: boolean }> = [];
 
   for (const w of WALL_COLLIDERS) {
-    // La porta ingresso e la luce portafinestra vengono gestite normalmente
     candidates.push({ label: w.label, rect: w, skipIfZero: true });
   }
   candidates.push({ label: 'Termosifone bagno', rect: getBathRadiatorProtrusionRect() });
@@ -1001,12 +1058,18 @@ export function analyzeApartmentLayout(
 ): ApartmentAnalysis {
   const rects = {} as Record<EditableFurnitureId, Rect2D>;
   const itemSeverities = {} as Record<EditableFurnitureId, CheckSeverity>;
+  const parkedOutsideIds: EditableFurnitureId[] = [];
 
   for (const meta of EDITABLE_FURNITURE_META) {
-    rects[meta.id] = getTransformedItemRect(meta.id, wardrobeWidthCm, wardrobeDepthCm, overrides);
+    const r = getTransformedItemRect(meta.id, wardrobeWidthCm, wardrobeDepthCm, overrides);
+    rects[meta.id] = r;
     itemSeverities[meta.id] = 'ok';
+    if (isParkedOutsideApartment(r)) {
+      parkedOutsideIds.push(meta.id);
+    }
   }
 
+  const isParked = (id: EditableFurnitureId) => parkedOutsideIds.includes(id);
   const bumpSeverity = (id: EditableFurnitureId, sev: CheckSeverity) => {
     itemSeverities[id] = worstSeverity([itemSeverities[id], sev]);
   };
@@ -1015,55 +1078,68 @@ export function analyzeApartmentLayout(
   const bathRadRect = getBathRadiatorProtrusionRect();
   const camRadRect = getCamRadiatorProtrusionRect();
 
-  // 1. Armadio (e divano se scambiato) vs Arco Porta Camera 80 cm (rettangolo vero 458..538, 283..363)
+  // 1. Armadio vs Arco Porta Camera 80 cm (skip se parcheggiato fuori casa)
   const wardrobeDoorDist = rectDistanceCm(rects.wardrobe, CAMERA_DOOR_SWING_RECT);
   const wardrobeToDoorSwingCm = Math.round(wardrobeDoorDist.gap);
-  const doorSwingSeverity: CheckSeverity =
-    wardrobeToDoorSwingCm < -10
+  const doorSwingSeverity: CheckSeverity = isParked('wardrobe')
+    ? 'ok'
+    : wardrobeToDoorSwingCm < -10
       ? 'collision'
       : wardrobeToDoorSwingCm < 2
         ? 'warning'
         : 'ok';
   bumpSeverity('wardrobe', doorSwingSeverity);
 
-  const daybedDoorDist = rectDistanceCm(rects.daybed, CAMERA_DOOR_SWING_RECT);
-  if (daybedDoorDist.overlap && daybedDoorDist.gap < -5) {
-    bumpSeverity('daybed', 'collision');
+  if (!isParked('daybed')) {
+    const daybedDoorDist = rectDistanceCm(rects.daybed, CAMERA_DOOR_SWING_RECT);
+    if (daybedDoorDist.overlap && daybedDoorDist.gap < -5) {
+      bumpSeverity('daybed', 'collision');
+    }
   }
 
   // 2. Armadio vs Muro portante 37 × 25 cm
   const pillarDist = rectDistanceCm(rects.wardrobe, LOAD_BEARING_PILLAR);
   const wardrobeToPillarCm = Math.round(pillarDist.gap);
-  const pillarSeverity: CheckSeverity = pillarDist.overlap
-    ? 'collision'
-    : wardrobeToPillarCm < 15
-      ? 'warning'
-      : 'ok';
+  const pillarSeverity: CheckSeverity = isParked('wardrobe')
+    ? 'ok'
+    : pillarDist.overlap
+      ? 'collision'
+      : wardrobeToPillarCm < 15
+        ? 'warning'
+        : 'ok';
   bumpSeverity('wardrobe', pillarSeverity);
 
   // 3. Armadio vs Letto matrimoniale
   const bedDist = rectDistanceCm(rects.wardrobe, rects.bed);
   const wardrobeToBedCm = Math.round(bedDist.gap);
-  const bedSeverity: CheckSeverity = bedDist.overlap
-    ? 'collision'
-    : wardrobeToBedCm < 60
-      ? 'warning'
-      : 'ok';
+  const bedSeverity: CheckSeverity =
+    isParked('wardrobe') || isParked('bed')
+      ? 'ok'
+      : bedDist.overlap
+        ? 'collision'
+        : wardrobeToBedCm < 60
+          ? 'warning'
+          : 'ok';
   bumpSeverity('wardrobe', bedSeverity);
-  if (bedDist.overlap) bumpSeverity('bed', 'collision');
+  if (!isParked('wardrobe') && !isParked('bed') && bedDist.overlap) bumpSeverity('bed', 'collision');
 
   // 4. Armadio vs Lettino / divano (190 × 85 cm)
   const daybedDist = rectDistanceCm(rects.wardrobe, rects.daybed);
   const wardrobeToDaybedCm = Math.round(daybedDist.gap);
-  const daybedSeverity: CheckSeverity = daybedDist.overlap
-    ? 'collision'
-    : wardrobeToDaybedCm < 45
-      ? 'warning'
-      : 'ok';
+  const daybedSeverity: CheckSeverity =
+    isParked('wardrobe') || isParked('daybed')
+      ? 'ok'
+      : daybedDist.overlap
+        ? 'collision'
+        : wardrobeToDaybedCm < 45
+          ? 'warning'
+          : 'ok';
   bumpSeverity('wardrobe', daybedSeverity);
-  if (daybedDist.overlap) bumpSeverity('daybed', 'collision');
+  if (!isParked('wardrobe') && !isParked('daybed') && daybedDist.overlap) {
+    bumpSeverity('daybed', 'collision');
+  }
 
-  // 5. Bagno: WC & Bidet vicino finestra vs Doccia 120×80 e Termosifone incassato (1.5 cm)
+  // 5. Bagno: WC & Bidet vicino finestra vs Doccia walk-in 120×80 e Termosifone incassato
   const wcToRadiatorDist = rectDistanceCm(rects.wc, bathRadRect);
   const wcToRadiatorCm = Math.round(wcToRadiatorDist.gap);
   const wcToBidetDist = rectDistanceCm(rects.wc, rects.bidet);
@@ -1073,31 +1149,31 @@ export function analyzeApartmentLayout(
   const wcToShowerDist = rectDistanceCm(rects.wc, showerRect);
   const bidetToRadiatorDist = rectDistanceCm(rects.bidet, bathRadRect);
 
+  const bathActive = !isParked('wc') && !isParked('bidet') && !isParked('shower');
   const radiatorContact =
-    wcToRadiatorDist.overlap ||
-    bidetToRadiatorDist.overlap ||
-    rectDistanceCm(rects.washer, bathRadRect).overlap;
+    (!isParked('wc') && wcToRadiatorDist.overlap) ||
+    (!isParked('bidet') && bidetToRadiatorDist.overlap) ||
+    (!isParked('washer') && rectDistanceCm(rects.washer, bathRadRect).overlap);
 
-  const sanitariSeverity: CheckSeverity =
-    bidetToShowerDist.overlap ||
-    wcToShowerDist.overlap ||
-    wcToBidetDist.overlap ||
-    radiatorContact
+  const sanitariSeverity: CheckSeverity = !bathActive
+    ? 'ok'
+    : bidetToShowerDist.overlap || wcToShowerDist.overlap || wcToBidetDist.overlap || radiatorContact
       ? 'collision'
       : bidetToShowerCm < 20
         ? 'warning'
         : 'ok';
-  if (bidetToShowerDist.overlap || wcToBidetDist.overlap || bidetToRadiatorDist.overlap) {
+  if (!isParked('bidet') && !isParked('shower') && bidetToShowerDist.overlap) {
     bumpSeverity('bidet', 'collision');
-  }
-  if (wcToShowerDist.overlap || wcToBidetDist.overlap || wcToRadiatorDist.overlap) {
-    bumpSeverity('wc', 'collision');
-  }
-  if (bidetToShowerDist.overlap || wcToShowerDist.overlap) {
     bumpSeverity('shower', 'collision');
   }
+  if (!isParked('wc') && !isParked('bidet') && wcToBidetDist.overlap) {
+    bumpSeverity('wc', 'collision');
+    bumpSeverity('bidet', 'collision');
+  }
+  if (!isParked('wc') && wcToRadiatorDist.overlap) bumpSeverity('wc', 'collision');
+  if (!isParked('bidet') && bidetToRadiatorDist.overlap) bumpSeverity('bidet', 'collision');
 
-  // 6. Lavatrice ruotata 90° (NW, oblò verso Est +X) vs WC, bidet, doccia e porta 70 cm
+  // 6. Lavatrice ruotata 90° (NW, oblò Est)
   const washerRot = overrides.washer?.rotDeg ?? 0;
   const washerDoorZone = getWasherDoorClearanceRect(rects.washer, washerRot);
   const washerFrontClearCm = Math.round(
@@ -1105,23 +1181,26 @@ export function analyzeApartmentLayout(
   );
   const washerToWcXCm = Math.round(rects.wc.x - (rects.washer.x + rects.washer.w));
   const washerBlockedByFixture =
-    rectDistanceCm(washerDoorZone, showerRect).overlap ||
-    rectDistanceCm(washerDoorZone, rects.sink).overlap ||
-    rectDistanceCm(washerDoorZone, rects.wc).overlap ||
-    rectDistanceCm(washerDoorZone, rects.bidet).overlap;
-  const washerSeverity: CheckSeverity =
-    washerBlockedByFixture || rectDistanceCm(rects.washer, bathRadRect).overlap
+    !isParked('washer') &&
+    (rectDistanceCm(washerDoorZone, showerRect).overlap ||
+      rectDistanceCm(washerDoorZone, rects.sink).overlap ||
+      rectDistanceCm(washerDoorZone, rects.wc).overlap ||
+      rectDistanceCm(washerDoorZone, rects.bidet).overlap);
+  const washerSeverity: CheckSeverity = isParked('washer')
+    ? 'ok'
+    : washerBlockedByFixture || rectDistanceCm(rects.washer, bathRadRect).overlap
       ? 'collision'
       : washerFrontClearCm < 45
         ? 'warning'
         : 'ok';
   bumpSeverity('washer', washerSeverity);
 
-  // 7. Muri finestra (30 cm), spalle e luci infissi (controllo reale contro WALL_COLLIDERS)
+  // 7. Muri finestra (30 cm), spalle chiuse e luci infissi
   const wallCollisions: string[] = [];
   let windowWallMinGapCm = 999;
 
   for (const meta of EDITABLE_FURNITURE_META) {
+    if (isParked(meta.id)) continue;
     const r = rects[meta.id];
     for (const w of WALL_COLLIDERS) {
       const dist = rectDistanceCm(r, w);
@@ -1136,7 +1215,6 @@ export function analyzeApartmentLayout(
   }
   if (windowWallMinGapCm === 999) windowWallMinGapCm = 0;
 
-  // Controllo ingombro luce portafinestra Cucina (frigo/tavolo davanti al varco 75 cm)
   const cucinaWindowZone: Rect2D = {
     x: OPENINGS.cucinaPortafinestra.x,
     z: 0,
@@ -1144,31 +1222,34 @@ export function analyzeApartmentLayout(
     d: 35,
   };
   const kitchenWindowBlocked =
-    rectDistanceCm(rects.fridge, cucinaWindowZone).overlap ||
-    rectDistanceCm(rects.table, cucinaWindowZone).overlap;
+    (!isParked('fridge') && rectDistanceCm(rects.fridge, cucinaWindowZone).overlap) ||
+    (!isParked('table') && rectDistanceCm(rects.table, cucinaWindowZone).overlap);
   if (kitchenWindowBlocked) {
     wallCollisions.push('Arredo davanti alla portafinestra Cucina (75 cm)');
   }
   const windowWallSeverity: CheckSeverity = wallCollisions.length > 0 ? 'collision' : 'ok';
 
-  // 8. Libreria manga ad L vs termosifone incassato Camera (sporge 3 cm)
+  // 8. Libreria manga ad L vs termosifone incassato Camera
   const bookcaseRadDist = rectDistanceCm(rects.bookcase, camRadRect);
   const bookcaseToRadiatorCm = Math.round(bookcaseRadDist.gap);
-  const bookcaseSeverity: CheckSeverity = bookcaseRadDist.overlap
-    ? 'collision'
-    : bookcaseToRadiatorCm < 12
-      ? 'warning'
-      : 'ok';
+  const bookcaseSeverity: CheckSeverity = isParked('bookcase')
+    ? 'ok'
+    : bookcaseRadDist.overlap
+      ? 'collision'
+      : bookcaseToRadiatorCm < 12
+        ? 'warning'
+        : 'ok';
   bumpSeverity('bookcase', bookcaseSeverity);
 
-  // 9. Collisioni generiche tra tutti i 14 arredi mobili
+  // 9. Collisioni generiche tra i 15 arredi
   const pairOverlaps: string[] = [];
   for (let i = 0; i < EDITABLE_FURNITURE_META.length; i++) {
     const aMeta = EDITABLE_FURNITURE_META[i];
+    if (isParked(aMeta.id)) continue;
     const aRect = rects[aMeta.id];
     for (let j = i + 1; j < EDITABLE_FURNITURE_META.length; j++) {
       const bMeta = EDITABLE_FURNITURE_META[j];
-      // La sedia PC può rientrare leggermente sotto la scrivania senza falso allarme
+      if (isParked(bMeta.id)) continue;
       if (
         (aMeta.id === 'pcDesk' && bMeta.id === 'pcChair') ||
         (aMeta.id === 'pcChair' && bMeta.id === 'pcDesk')
@@ -1184,28 +1265,27 @@ export function analyzeApartmentLayout(
     }
   }
 
-  const wardrobeIsOnSouthWall = Math.abs(overrides.wardrobe?.rotDeg ?? 0) < 30;
   const checks: ClearanceCheck[] = [
     {
       id: 'window-walls-check',
-      title: 'Muri finestra (sp. 30 cm), spalle e nicchie',
+      title: 'Muri finestra (sp. 30 cm), spalle e balcone',
       severity: windowWallSeverity,
       gapCm: Math.max(0, windowWallMinGapCm),
-      thresholdLabel: 'PDF geometra',
+      thresholdLabel: 'spalle chiuse',
       detail:
         wallCollisions.length > 0
           ? `Contatto rilevato: ${wallCollisions.slice(0, 2).join('; ')}.`
-          : `Spalle da PDF — Cucina 47/75/123 cm, Bagno 50/75/43 cm (nicchia 9 cm), Camera 55/122/119 cm (nicchia 8 cm), mazzetta 11 cm.`,
+          : `Spalla sinistra finestra chiusa, balcone con ringhiera dritta solo lato Nord, caldaia a sinistra portafinestra (12 cm luce), spalle 47/75/123 · 50/75/43 · 55/122/119 cm.`,
     },
     {
       id: 'sanitari-doccia-check',
-      title: 'WC / Bidet vs Doccia 120×80 e Termosifone',
+      title: 'WC / Bidet vs Doccia walk-in 120×80',
       severity: sanitariSeverity,
       gapCm: bidetToShowerCm,
       thresholdLabel: 'respiro ≥ 20 cm',
       detail: radiatorContact
         ? `Contatto reale rilevato con il termosifone incassato (sporgenza 1.5 cm).`
-        : `Bidet distanziato ${bidetToShowerCm} cm dalla doccia 120×80 (WC–bidet: ${wcToBidetCm} cm). Termosifone incassato a filo nicchia (sporge 1.5 cm, ${wcToRadiatorCm} cm dal WC).`,
+        : `Ingresso walk-in aperto con ${bidetToShowerCm} cm tra bidet e vetro fisso 120 cm (WC–bidet: ${wcToBidetCm} cm). Soffione su parete Sud opposta.`,
     },
     {
       id: 'washer-rotation',
@@ -1215,7 +1295,7 @@ export function analyzeApartmentLayout(
       thresholdLabel: 'oblò ≥ 45 cm',
       detail: washerBlockedByFixture
         ? `L'area di apertura oblò (45 cm) entra in collisione con un sanitario o box doccia.`
-        : `Oblò rivolto a Est con ${washerFrontClearCm} cm liberi fino alla parete Est (${washerToWcXCm} cm in X dal WC). Nessuna interferenza con porta 70 cm o doccia.`,
+        : `Oblò rivolto a Est con ${washerFrontClearCm} cm liberi (${washerToWcXCm} cm in X dal WC). Porta-asciugamani e ganci liberi.`,
     },
     {
       id: 'wardrobe-door-swing',
@@ -1223,14 +1303,13 @@ export function analyzeApartmentLayout(
       severity: doorSwingSeverity,
       gapCm: wardrobeToDoorSwingCm,
       thresholdLabel: 'marg. ≥ 2 cm',
-      detail:
-        doorSwingSeverity === 'collision'
-          ? `L'armadio da ${wardrobeWidthCm} cm invade sensibilmente l'arco della porta (${Math.abs(wardrobeToDoorSwingCm)} cm). Prova "Scambio Divano + Armadio 245 cm".`
+      detail: isParked('wardrobe')
+        ? 'Armadio parcheggiato temporaneamente fuori dalla sagoma appartamento.'
+        : doorSwingSeverity === 'collision'
+          ? `L'armadio da ${wardrobeWidthCm} cm invade l'arco porta (${Math.abs(wardrobeToDoorSwingCm)} cm).`
           : doorSwingSeverity === 'warning'
-            ? `L'armadio da ${wardrobeWidthCm} cm sfiora di ${Math.abs(wardrobeToDoorSwingCm)} cm l'arco a 90°: la porta apre fino a ~78°. Usa "Scambio Divano + Armadio 245 cm" per liberarla completamente.`
-            : wardrobeIsOnSouthWall
-              ? `Apertura piena a 90° libera con ${wardrobeToDoorSwingCm} cm di margine oltre l'arco porta da 80 cm.`
-              : `Armadio ruotato su parete Ovest: apertura porta da 80 cm completamente libera (+${wardrobeToDoorSwingCm} cm).`,
+            ? `L'armadio da ${wardrobeWidthCm} cm sfiora di ${Math.abs(wardrobeToDoorSwingCm)} cm l'arco a 90°: con 245 cm è completamente libero (+22 cm).`
+            : `Apertura piena a 90° libera con +${wardrobeToDoorSwingCm} cm oltre l'arco porta da 80 cm.`,
     },
     {
       id: 'wardrobe-pillar',
@@ -1238,9 +1317,10 @@ export function analyzeApartmentLayout(
       severity: pillarSeverity,
       gapCm: wardrobeToPillarCm,
       thresholdLabel: 'marg. ≥ 15 cm',
-      detail:
-        pillarSeverity === 'collision'
-          ? `Collisione diretta con il muro portante da 37×25 cm (${Math.abs(wardrobeToPillarCm)} cm).`
+      detail: isParked('wardrobe')
+        ? 'Armadio fuori sagoma.'
+        : pillarSeverity === 'collision'
+          ? `Collisione diretta con il muro portante 37×25 cm (${Math.abs(wardrobeToPillarCm)} cm).`
           : `Distanza libera dal muro portante attaccato alla porta: ${wardrobeToPillarCm} cm.`,
     },
     {
@@ -1249,12 +1329,13 @@ export function analyzeApartmentLayout(
       severity: bedSeverity,
       gapCm: wardrobeToBedCm,
       thresholdLabel: 'cons. ≥ 60 cm',
-      detail:
-        bedSeverity === 'collision'
+      detail: isParked('wardrobe') || isParked('bed')
+        ? 'Uno degli arredi è temporaneamente fuori sagoma.'
+        : bedSeverity === 'collision'
           ? `Collisione con il letto matrimoniale (${Math.abs(wardrobeToBedCm)} cm).`
           : bedSeverity === 'warning'
-            ? `Passaggio di ${wardrobeToBedCm} cm davanti alle ante scorrevoli a specchio (${wardrobeDepthCm} cm prof.).`
-            : `Passaggio comodo (${wardrobeToBedCm} cm) davanti alle ante scorrevoli a specchio.`,
+            ? `Passaggio di ${wardrobeToBedCm} cm davanti alle ante scorrevoli a specchio.`
+            : `Passaggio comodo (${wardrobeToBedCm} cm) davanti all'armadio da ${wardrobeWidthCm} cm.`,
     },
     {
       id: 'wardrobe-daybed',
@@ -1262,9 +1343,11 @@ export function analyzeApartmentLayout(
       severity: daybedSeverity,
       gapCm: wardrobeToDaybedCm,
       thresholdLabel: 'cons. ≥ 45 cm',
-      detail: daybedDist.overlap
-        ? `Collisione con il lettino/divano (${Math.abs(wardrobeToDaybedCm)} cm).`
-        : `Spazio libero tra armadio e lettino/divano: ${wardrobeToDaybedCm} cm.`,
+      detail: isParked('wardrobe') || isParked('daybed')
+        ? 'Uno degli arredi è fuori sagoma.'
+        : daybedDist.overlap
+          ? `Collisione con il lettino/divano (${Math.abs(wardrobeToDaybedCm)} cm).`
+          : `Divano attaccato alla nicchia PC; specchio a figura intera sul lato opposto. Distanza da armadio: ${wardrobeToDaybedCm} cm.`,
     },
     {
       id: 'bookcase-radiator',
@@ -1275,6 +1358,19 @@ export function analyzeApartmentLayout(
       detail: `Libreria ad angolo staccata ${bookcaseToRadiatorCm} cm dal termosifone sotto la finestra da 122 cm.`,
     },
   ];
+
+  if (parkedOutsideIds.length > 0) {
+    checks.unshift({
+      id: 'parked-outside-info',
+      title: `Mobili parcheggiati fuori (${parkedOutsideIds.length})`,
+      severity: 'ok',
+      gapCm: 0,
+      thresholdLabel: 'spostamento libero',
+      detail: `Fuori sagoma per riorganizzazione: ${parkedOutsideIds
+        .map((pid) => EDITABLE_FURNITURE_META.find((m) => m.id === pid)?.label ?? pid)
+        .join(', ')}.`,
+    });
+  }
 
   if (pairOverlaps.length > 0) {
     checks.unshift({
@@ -1287,9 +1383,10 @@ export function analyzeApartmentLayout(
     });
   }
 
-  // Disimpegno sempre verificato
   const hallRect = ROOMS.disimpegno.rect;
-  const hallBlocked = EDITABLE_FURNITURE_META.some((m) => rectDistanceCm(rects[m.id], hallRect).overlap);
+  const hallBlocked = EDITABLE_FURNITURE_META.some(
+    (m) => !isParked(m.id) && rectDistanceCm(rects[m.id], hallRect).overlap
+  );
   checks.push({
     id: 'hallway-clear',
     title: 'Disimpegno libero (168×90)',
@@ -1315,6 +1412,7 @@ export function analyzeApartmentLayout(
     checks,
     wardrobeSeverity,
     itemSeverities,
+    parkedOutsideIds,
     warningCount,
     collisionCount,
     gaps: {

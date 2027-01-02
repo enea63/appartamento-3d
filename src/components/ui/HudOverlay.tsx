@@ -1,6 +1,8 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
+  Bath,
   BedDouble,
   CheckCircle2,
   ChevronLeft,
@@ -8,10 +10,12 @@ import {
   EyeOff,
   Footprints,
   Layers,
+  Map as MapIcon,
   Moon,
   Move,
   RotateCcw,
   Ruler,
+  ScanEye,
   Sun,
   Tag,
   Umbrella,
@@ -22,20 +26,24 @@ import {
   CAMERA_PRESETS,
   WARDROBE_DEFAULTS,
   type ApartmentAnalysis,
+  type BathSinkMode,
   type BedroomLayoutPresetId,
+  type BedroomLayoutSwitchId,
   type BedsideMode,
   type CheckSeverity,
   type EditableFurnitureId,
   type FurnitureOverrides,
   type FurnitureRoomId,
   type LightingMode,
+  type MeasurePointCm,
   type RoomId,
   type ViewMode,
   type WalkPresetId,
   type WallMode,
 } from '../../data/floorplan';
-import type { WalkInput } from '../scene/FirstPersonController';
+import type { WalkInput, WalkPose } from '../scene/FirstPersonController';
 import { FurnitureEditPanel } from './FurnitureEditPanel';
+import { MiniMap2D } from './MiniMap2D';
 import { WalkControlsOverlay } from './WalkControlsOverlay';
 
 interface HudOverlayProps {
@@ -45,6 +53,12 @@ interface HudOverlayProps {
   awningOpen: boolean;
   lightingMode: LightingMode;
   bedsideMode: BedsideMode;
+  bathSinkMode: BathSinkMode;
+  bedroomLayoutSwitch: BedroomLayoutSwitchId;
+  isTopView: boolean;
+  measureMode: boolean;
+  measurePoints: [MeasurePointCm | null, MeasurePointCm | null];
+  slotHasData: [boolean, boolean];
   constrainToWalls: boolean;
   drawerOpen: boolean;
   wardrobeWidthCm: number;
@@ -62,12 +76,20 @@ interface HudOverlayProps {
   walkFov: number;
   walkPassthrough: boolean;
   walkInputRef: MutableRefObject<WalkInput>;
+  walkPoseRef: MutableRefObject<WalkPose>;
   onSelectRoom: (room: RoomId) => void;
   onCycleWalls: () => void;
   onToggleLabels: () => void;
   onToggleAwning: () => void;
   onToggleLighting: () => void;
   onToggleBedsideMode: () => void;
+  onToggleBathSinkMode: () => void;
+  onSwitchBedroomLayout: (target?: BedroomLayoutSwitchId) => void;
+  onToggleTopView: () => void;
+  onToggleMeasureMode: () => void;
+  onClearMeasure: () => void;
+  onSaveSlot: (slotIndex: 1 | 2) => void;
+  onLoadSlot: (slotIndex: 1 | 2) => boolean;
   onToggleConstrainToWalls: () => void;
   onResetView: () => void;
   onToggleDrawer: () => void;
@@ -115,6 +137,12 @@ export function HudOverlay({
   awningOpen,
   lightingMode,
   bedsideMode,
+  bathSinkMode,
+  bedroomLayoutSwitch,
+  isTopView,
+  measureMode,
+  measurePoints,
+  slotHasData,
   constrainToWalls,
   drawerOpen,
   wardrobeWidthCm,
@@ -132,12 +160,20 @@ export function HudOverlay({
   walkFov,
   walkPassthrough,
   walkInputRef,
+  walkPoseRef,
   onSelectRoom,
   onCycleWalls,
   onToggleLabels,
   onToggleAwning,
   onToggleLighting,
   onToggleBedsideMode,
+  onToggleBathSinkMode,
+  onSwitchBedroomLayout,
+  onToggleTopView,
+  onToggleMeasureMode,
+  onClearMeasure,
+  onSaveSlot,
+  onLoadSlot,
   onToggleConstrainToWalls,
   onResetView,
   onToggleDrawer,
@@ -170,14 +206,29 @@ export function HudOverlay({
   const [isWideScreen, setIsWideScreen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
   );
+  const [minimapExpanded, setMinimapExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');
-    const onChange = (e: MediaQueryListEvent) => setIsWideScreen(e.matches);
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsWideScreen(e.matches);
+      setMinimapExpanded(e.matches);
+    };
     setIsWideScreen(mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
+
+  // In modalità Cammina apri automaticamente la mini-mappa in basso a destra (lontana dal joystick)
+  useEffect(() => {
+    if (viewMode === 'walk') {
+      setMinimapExpanded(true);
+    } else if (!isWideScreen) {
+      setMinimapExpanded(false);
+    }
+  }, [viewMode, isWideScreen]);
 
   const issueCount = analysis.collisionCount + analysis.warningCount;
   const worstBadgeSeverity: CheckSeverity =
@@ -197,11 +248,14 @@ export function HudOverlay({
 
   const railActive = isWideScreen && viewMode === 'orbit' && (drawerOpen || editMode);
 
+  const [mA, mB] = measurePoints;
+  const measureDistCm = mA && mB ? Math.round(Math.hypot(mB.x - mA.x, mB.z - mA.z)) : null;
+
   const checksContent = (
     <div className="drawer-body">
       <section className="param-section">
         <div className="param-section-head">
-          <span className="param-section-title">Armadio &amp; Balcone</span>
+          <span className="param-section-title">Switch Camera &amp; Bagno</span>
           <div style={{ display: 'flex', gap: 5 }}>
             <button id="btn-reset-wardrobe" type="button" className="reset-mini-btn" onClick={onResetWardrobe}>
               245 cm
@@ -211,6 +265,35 @@ export function HudOverlay({
             </button>
           </div>
         </div>
+
+        <button
+          id="btn-drawer-switch-bedroom"
+          type="button"
+          className={`edit-mini-toggle full ${bedroomLayoutSwitch === 'wardrobe-west' ? 'is-active' : ''}`}
+          onClick={() => onSwitchBedroomLayout()}
+        >
+          <ArrowLeftRight size={12} />
+          <span>
+            {bedroomLayoutSwitch === 'wardrobe-west'
+              ? 'Camera: Layout A · Armadio Ovest'
+              : 'Camera: Layout B · Armadio Sud'}
+          </span>
+        </button>
+
+        <button
+          id="btn-drawer-toggle-bath-sink"
+          type="button"
+          className={`edit-mini-toggle full ${bathSinkMode === 'shelf-slim' ? 'is-active' : ''}`}
+          onClick={onToggleBathSinkMode}
+          aria-pressed={bathSinkMode === 'shelf-slim'}
+        >
+          <Bath size={12} />
+          <span>
+            {bathSinkMode === 'shelf-slim'
+              ? 'Bagno: Mensola + Mobile Slim'
+              : 'Bagno: Lavabo Standard'}
+          </span>
+        </button>
 
         <div className="slider-row">
           <div className="slider-label-row">
@@ -290,67 +373,174 @@ export function HudOverlay({
 
   return (
     <div className="hud-root">
-      {/* Header superiore minimale in vetro fumé */}
-      <header className="hud-header">
-        <div className="brand-card">
-          <div className="brand-title-row">
-            <h1 className="brand-title">Appartamento 3D</h1>
-            <span className="scale-badge">1:50</span>
-            {isModified && (
-              <span id="badge-layout-modified" className="modified-badge">
-                Modificato
-              </span>
-            )}
+      {/* Header superiore minimale + Barra rapida 1-tap */}
+      <div className="hud-top-stack">
+        <header className="hud-header">
+          <div className="brand-card">
+            <div className="brand-title-row">
+              <h1 className="brand-title">Appartamento 3D</h1>
+              <span className="scale-badge">1:50</span>
+              {isModified && (
+                <span id="badge-layout-modified" className="modified-badge">
+                  Modificato
+                </span>
+              )}
+            </div>
           </div>
+
+          <div className="header-actions">
+            <button
+              id="btn-toggle-lighting"
+              type="button"
+              className={`hud-pill-btn ${lightingMode === 'evening' ? 'is-active' : ''}`}
+              onClick={onToggleLighting}
+              title="Alterna illuminazione Giorno / Notte"
+              aria-pressed={lightingMode === 'evening'}
+            >
+              {lightingMode === 'evening' ? <Moon size={14} /> : <Sun size={14} />}
+              <span className="header-btn-label">{lightingMode === 'evening' ? 'Notte' : 'Giorno'}</span>
+            </button>
+
+            <button
+              id="btn-header-awning"
+              type="button"
+              className={`hud-pill-btn ${awningOpen ? 'is-active' : ''}`}
+              onClick={onToggleAwning}
+              title="Apri/chiudi tendone da sole balcone"
+              aria-pressed={awningOpen}
+            >
+              <Umbrella size={14} />
+              <span className="header-btn-label">Tendone</span>
+            </button>
+
+            <button
+              id="btn-verifica-misure"
+              type="button"
+              className={`alert-toggle-btn ${
+                worstBadgeSeverity === 'collision'
+                  ? 'has-collision'
+                  : worstBadgeSeverity === 'warning'
+                    ? 'has-warning'
+                    : ''
+              } ${drawerOpen ? 'is-open' : ''}`}
+              onClick={handleOpenChecks}
+              aria-expanded={drawerOpen}
+              aria-controls="verifica-drawer"
+            >
+              <Ruler size={14} />
+              <span className="header-btn-label">Misure</span>
+              <span className={`alert-count-badge ${worstBadgeSeverity}`}>
+                {issueCount > 0 ? issueCount : 'OK'}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {viewMode === 'orbit' && (
+          <nav className="hud-quick-bar" aria-label="Azioni rapide">
+            <button
+              id="btn-toggle-minimap"
+              type="button"
+              className={`quick-chip-btn ${minimapExpanded ? 'is-toggled' : ''}`}
+              onClick={() => setMinimapExpanded((v) => !v)}
+              aria-pressed={minimapExpanded}
+            >
+              <MapIcon size={12} />
+              <span>Pianta 2D</span>
+            </button>
+
+            <button
+              id="btn-toggle-topview"
+              type="button"
+              className={`quick-chip-btn ${isTopView ? 'is-active' : ''}`}
+              onClick={onToggleTopView}
+              aria-pressed={isTopView}
+            >
+              <ScanEye size={12} />
+              <span>Dall&apos;alto</span>
+            </button>
+
+            <button
+              id="btn-quick-bedroom-switch"
+              type="button"
+              className={`quick-chip-btn ${bedroomLayoutSwitch === 'wardrobe-west' ? 'is-toggled' : ''}`}
+              onClick={() => onSwitchBedroomLayout()}
+              title="Switch atomico Camera: armadio, divano, tappeto, specchio e quadri"
+            >
+              <ArrowLeftRight size={12} />
+              <span>
+                {bedroomLayoutSwitch === 'wardrobe-west'
+                  ? 'Layout A: Armadio Ovest'
+                  : 'Layout B: Armadio Sud'}
+              </span>
+            </button>
+
+            <button
+              id="btn-quick-bath-switch"
+              type="button"
+              className={`quick-chip-btn ${bathSinkMode === 'shelf-slim' ? 'is-toggled' : ''}`}
+              onClick={onToggleBathSinkMode}
+              aria-pressed={bathSinkMode === 'shelf-slim'}
+            >
+              <Bath size={12} />
+              <span>{bathSinkMode === 'shelf-slim' ? 'Mensola + Slim' : 'Lavabo Std'}</span>
+            </button>
+
+            <button
+              id="btn-toggle-measure"
+              type="button"
+              className={`quick-chip-btn ${measureMode ? 'is-active' : ''}`}
+              onClick={onToggleMeasureMode}
+              aria-pressed={measureMode}
+            >
+              <Ruler size={12} />
+              <span>Metro</span>
+            </button>
+          </nav>
+        )}
+      </div>
+
+      {/* Mini-mappa 2D live (collassabile su 412px, basso-destra in Walk per non coprire joystick) */}
+      <MiniMap2D
+        expanded={minimapExpanded}
+        isWideScreen={isWideScreen}
+        viewMode={viewMode}
+        wardrobeWidthCm={wardrobeWidthCm}
+        wardrobeDepthCm={wardrobeDepthCm}
+        bedsideMode={bedsideMode}
+        bathSinkMode={bathSinkMode}
+        overrides={overrides}
+        itemSeverities={analysis.itemSeverities}
+        selectedFurnitureId={selectedFurnitureId}
+        measurePoints={measurePoints}
+        walkPoseRef={walkPoseRef}
+        onToggleExpanded={() => setMinimapExpanded((v) => !v)}
+      />
+
+      {/* Banner contestuale strumento Metro (Tap A -> Tap B) */}
+      {measureMode && viewMode === 'orbit' && (
+        <div id="measure-banner" className="measure-banner" role="status">
+          <span>
+            {!mA
+              ? 'Tocca punto A'
+              : !mB
+                ? 'Tocca punto B'
+                : (
+                  <>
+                    Distanza: <strong>{measureDistCm} cm</strong>
+                  </>
+                )}
+          </span>
+          {(mA || mB) && (
+            <button id="btn-measure-clear" type="button" className="measure-banner-btn" onClick={onClearMeasure}>
+              Azzera
+            </button>
+          )}
+          <button id="btn-measure-close" type="button" className="measure-banner-btn" onClick={onToggleMeasureMode}>
+            Chiudi
+          </button>
         </div>
-
-        <div className="header-actions">
-          <button
-            id="btn-toggle-lighting"
-            type="button"
-            className={`hud-pill-btn ${lightingMode === 'evening' ? 'is-active' : ''}`}
-            onClick={onToggleLighting}
-            title="Alterna illuminazione Giorno / Sera"
-            aria-pressed={lightingMode === 'evening'}
-          >
-            {lightingMode === 'evening' ? <Moon size={14} /> : <Sun size={14} />}
-            <span className="header-btn-label">{lightingMode === 'evening' ? 'Sera' : 'Giorno'}</span>
-          </button>
-
-          <button
-            id="btn-header-awning"
-            type="button"
-            className={`hud-pill-btn ${awningOpen ? 'is-active' : ''}`}
-            onClick={onToggleAwning}
-            title="Apri/chiudi tendone da sole balcone"
-            aria-pressed={awningOpen}
-          >
-            <Umbrella size={14} />
-            <span className="header-btn-label">Tendone</span>
-          </button>
-
-          <button
-            id="btn-verifica-misure"
-            type="button"
-            className={`alert-toggle-btn ${
-              worstBadgeSeverity === 'collision'
-                ? 'has-collision'
-                : worstBadgeSeverity === 'warning'
-                  ? 'has-warning'
-                  : ''
-            } ${drawerOpen ? 'is-open' : ''}`}
-            onClick={handleOpenChecks}
-            aria-expanded={drawerOpen}
-            aria-controls="verifica-drawer"
-          >
-            <Ruler size={14} />
-            <span className="header-btn-label">Misure</span>
-            <span className={`alert-count-badge ${worstBadgeSeverity}`}>
-              {issueCount > 0 ? issueCount : 'OK'}
-            </span>
-          </button>
-        </div>
-      </header>
+      )}
 
       {/* Chip riapri pannello (quando rail nascosto su tablet landscape >= 1024px) */}
       {railActive && railHidden && (
@@ -416,6 +606,9 @@ export function HudOverlay({
                 wardrobeWidthCm={wardrobeWidthCm}
                 wardrobeDepthCm={wardrobeDepthCm}
                 activeBedroomPreset={activeBedroomPreset}
+                bedroomLayoutSwitch={bedroomLayoutSwitch}
+                bathSinkMode={bathSinkMode}
+                slotHasData={slotHasData}
                 constrainToWalls={constrainToWalls}
                 awningOpen={awningOpen}
                 lightingMode={lightingMode}
@@ -430,6 +623,10 @@ export function HudOverlay({
                 onToggleAwning={onToggleAwning}
                 onToggleLighting={onToggleLighting}
                 onToggleBedsideMode={onToggleBedsideMode}
+                onToggleBathSinkMode={onToggleBathSinkMode}
+                onSwitchBedroomLayout={onSwitchBedroomLayout}
+                onSaveSlot={onSaveSlot}
+                onLoadSlot={onLoadSlot}
                 onSliderStart={onSliderStart}
                 onSliderEnd={onSliderEnd}
                 onSetOffset={onSetFurnitureOffset}
@@ -457,7 +654,7 @@ export function HudOverlay({
           <div className="drawer-backdrop" onClick={onToggleDrawer} />
           <aside id="verifica-drawer" className="check-drawer" aria-label="Verifica misure">
             <div className="drawer-header">
-              <div className="drawer-title">Verifica Misure &amp; Balcone</div>
+              <div className="drawer-title">Verifica Misure &amp; Switch</div>
               <button
                 id="btn-close-drawer"
                 type="button"
@@ -481,6 +678,9 @@ export function HudOverlay({
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
           activeBedroomPreset={activeBedroomPreset}
+          bedroomLayoutSwitch={bedroomLayoutSwitch}
+          bathSinkMode={bathSinkMode}
+          slotHasData={slotHasData}
           constrainToWalls={constrainToWalls}
           awningOpen={awningOpen}
           lightingMode={lightingMode}
@@ -495,6 +695,10 @@ export function HudOverlay({
           onToggleAwning={onToggleAwning}
           onToggleLighting={onToggleLighting}
           onToggleBedsideMode={onToggleBedsideMode}
+          onToggleBathSinkMode={onToggleBathSinkMode}
+          onSwitchBedroomLayout={onSwitchBedroomLayout}
+          onSaveSlot={onSaveSlot}
+          onLoadSlot={onLoadSlot}
           onSliderStart={onSliderStart}
           onSliderEnd={onSliderEnd}
           onSetOffset={onSetFurnitureOffset}

@@ -15,12 +15,13 @@ import {
   type EditableFurnitureId,
   type FurnitureOverrides,
   type LightingMode,
+  type WallMode,
 } from '../../data/floorplan';
 import {
   MANGA_SERIES_DEFS,
+  createBoucleRugTextures,
   createFabricBumpTexture,
   createMangaSeriesBlockTexture,
-  createRugTexture,
   createSoftGlowTexture,
   disposeTexturePair,
   type MangaSeriesId,
@@ -34,6 +35,7 @@ interface BedroomFurnitureProps {
   wardrobeDepthCm: number;
   bedsideMode: BedsideMode;
   lightingMode: LightingMode;
+  wallMode: WallMode;
   allowLongPress: boolean;
   analysis: ApartmentAnalysis;
   editMode: boolean;
@@ -77,10 +79,11 @@ const EAST_SHELF_PAIRS: Array<[MangaSeriesId, MangaSeriesId]> = [
 
 /**
  * Camera 312 × 372 cm (TV e comò ESCLUSI):
- * - Armadio 2 ante scorrevoli a specchio 245 cm (default) di lato al letto (testabile fino a 305 / 275 cm)
- * - Lettino/divano antracite/nero attaccato alla rientranza scrivania PC (z=34..224) con cuscini a contrasto
- * - Specchio da parete a figura intera (48 × 178 cm) traslato verso l'interno così NON penetra il muro Ovest
- * - Scrivania PC (156 × 60 cm): 2 monitor 27" SOSPESI su braccio doppio + canalina portacavi sotto il piano
+ * - Supporta switch atomico 1-tap Layout A (Armadio Ovest) <-> Layout B (Armadio Sud)
+ * - Tappeto moderno bouclé/lino greige-avorio caldo (#d8d0c4/#cfc6b8)
+ * - Quadri minimali che seguono dinamicamente la parete libera sopra divano e letto
+ * - Specchio figura intera sempre staccato dal muro, ZERO compenetrazioni in entrambi i layout
+ * - Scrivania PC (156 × 60 cm): 2 monitor 27" SOSPESI + canalina portacavi
  * - Libreria manga ad L con coste reali di 8 serie riconoscibili
  * - Letto matrimoniale con striscia LED calda dietro testiera + toggle Mensole / Comodini bassi
  */
@@ -89,6 +92,7 @@ export function BedroomFurniture({
   wardrobeDepthCm,
   bedsideMode,
   lightingMode,
+  wallMode,
   allowLongPress,
   analysis,
   editMode,
@@ -115,7 +119,7 @@ export function BedroomFurniture({
   const isEvening = lightingMode === 'evening';
 
   const fabricBump = useMemo(() => createFabricBumpTexture(), []);
-  const rugTex = useMemo(() => createRugTexture(), []);
+  const rugTex = useMemo(() => createBoucleRugTextures(), []);
   const glowTex = useMemo(() => createSoftGlowTexture(), []);
   const mangaTextures = useMemo(() => {
     const record = {} as Record<MangaSeriesId, TexturePair>;
@@ -128,7 +132,7 @@ export function BedroomFurniture({
   useEffect(() => {
     return () => {
       fabricBump.dispose();
-      rugTex.dispose();
+      disposeTexturePair(rugTex);
       glowTex.dispose();
       for (const id of MANGA_SERIES_ORDER) {
         disposeTexturePair(mangaTextures[id]);
@@ -139,6 +143,7 @@ export function BedroomFurniture({
   const wardrobeBase = getWardrobeRect(wardrobeWidthCm, wardrobeDepthCm);
   const wardrobeLive = getTransformedItemRect('wardrobe', wardrobeWidthCm, wardrobeDepthCm, overrides);
   const bedLive = getTransformedItemRect('bed', wardrobeWidthCm, wardrobeDepthCm, overrides);
+  const daybedLive = getTransformedItemRect('daybed', wardrobeWidthCm, wardrobeDepthCm, overrides);
 
   const pcBase = getBaseFurnitureRect('pcDesk', wardrobeWidthCm, wardrobeDepthCm);
   const pcChairBase = getBaseFurnitureRect('pcChair', wardrobeWidthCm, wardrobeDepthCm);
@@ -150,6 +155,7 @@ export function BedroomFurniture({
   const wardrobeH = WARDROBE_DEFAULTS.heightCm;
   const doorLen = wardrobeWidthCm / 2 + 2;
   const wardrobeIsOnSouthWall = Math.abs(overrides.wardrobe?.rotDeg ?? 0) < 30;
+  const daybedIsOnSouthWall = Math.abs(overrides.daybed?.rotDeg ?? 0) >= 45 || !wardrobeIsOnSouthWall;
   const wardrobeParked = analysis.parkedOutsideIds.includes('wardrobe');
 
   const chairCx = pcChair.x + pcChair.w / 2;
@@ -181,31 +187,47 @@ export function BedroomFurniture({
   useEffect(() => () => wardrobeEdges.dispose(), [wardrobeEdges]);
 
   const bedGapLine = useMemo(() => {
-    const x = cmToM(Math.min(bedLive.x + bedLive.w / 2, wardrobeLive.x + wardrobeLive.w / 2));
-    const z1 = cmToM(bedLive.z + bedLive.d);
-    const z2 = cmToM(wardrobeLive.z);
     const y = cmToM(3.0);
-    const geom = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(x, y, z1),
-      new THREE.Vector3(x, y, z2),
-    ]);
+    const pts = wardrobeIsOnSouthWall
+      ? [
+          new THREE.Vector3(cmToM(Math.min(bedLive.x + bedLive.w / 2, wardrobeLive.x + wardrobeLive.w / 2)), y, cmToM(bedLive.z + bedLive.d)),
+          new THREE.Vector3(cmToM(Math.min(bedLive.x + bedLive.w / 2, wardrobeLive.x + wardrobeLive.w / 2)), y, cmToM(wardrobeLive.z)),
+        ]
+      : [
+          new THREE.Vector3(cmToM(wardrobeLive.x + wardrobeLive.w), y, cmToM(bedLive.z + bedLive.d / 2)),
+          new THREE.Vector3(cmToM(bedLive.x), y, cmToM(bedLive.z + bedLive.d / 2)),
+        ];
+    const geom = new THREE.BufferGeometry().setFromPoints(pts);
     const mat = new THREE.LineBasicMaterial({
       color: analysis.gaps.wardrobeToBedCm < 60 ? '#d98218' : '#1d7a52',
       transparent: true,
       opacity: 0.85,
     });
     return new THREE.Line(geom, mat);
-  }, [bedLive.x, bedLive.w, bedLive.z, bedLive.d, wardrobeLive.x, wardrobeLive.w, wardrobeLive.z, analysis.gaps.wardrobeToBedCm]);
+  }, [
+    wardrobeIsOnSouthWall,
+    bedLive.x,
+    bedLive.w,
+    bedLive.z,
+    bedLive.d,
+    wardrobeLive.x,
+    wardrobeLive.w,
+    wardrobeLive.z,
+    analysis.gaps.wardrobeToBedCm,
+  ]);
 
   const doorGapLine = useMemo(() => {
-    const doorSwingEndX = cmToM(458 + OPENINGS.cameraPorta.width);
-    const wardrobeStartX = cmToM(wardrobeLive.x);
-    const z = cmToM(338);
     const y = cmToM(3.2);
-    const geom = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(doorSwingEndX, y, z),
-      new THREE.Vector3(wardrobeStartX, y, z),
-    ]);
+    const pts = wardrobeIsOnSouthWall
+      ? [
+          new THREE.Vector3(cmToM(458 + OPENINGS.cameraPorta.width), y, cmToM(338)),
+          new THREE.Vector3(cmToM(wardrobeLive.x), y, cmToM(338)),
+        ]
+      : [
+          new THREE.Vector3(cmToM(490), y, cmToM(wardrobeLive.z + wardrobeLive.d)),
+          new THREE.Vector3(cmToM(490), y, cmToM(363 - OPENINGS.cameraPorta.width)),
+        ];
+    const geom = new THREE.BufferGeometry().setFromPoints(pts);
     const mat = new THREE.LineBasicMaterial({
       color:
         analysis.gaps.wardrobeToDoorSwingCm < -10
@@ -217,7 +239,7 @@ export function BedroomFurniture({
       opacity: 0.9,
     });
     return new THREE.Line(geom, mat);
-  }, [wardrobeLive.x, analysis.gaps.wardrobeToDoorSwingCm]);
+  }, [wardrobeIsOnSouthWall, wardrobeLive.x, wardrobeLive.z, wardrobeLive.d, analysis.gaps.wardrobeToDoorSwingCm]);
 
   useEffect(() => {
     return () => {
@@ -233,20 +255,26 @@ export function BedroomFurniture({
     };
   }, [doorGapLine]);
 
+  // Posizione adattiva tappeto bouclé greige-avorio
+  const rug = wardrobeIsOnSouthWall
+    ? { x: 552, z: 56, w: 186, d: 210 }
+    : { x: 532, z: 54, w: 192, d: 214 };
+
   return (
     <group>
-      {/* Tappeto materico essenziale in Camera */}
+      {/* Tappeto moderno bouclé/lino greige-avorio caldo (#d8d0c4 / #cfc6b8) a basso spessore */}
       <mesh
-        position={[cmToM(556 + 178 / 2), cmToM(1.95), cmToM(44 + 224 / 2)]}
-        rotation={[-Math.PI / 2, 0, 0]}
+        position={[cmToM(rug.x + rug.w / 2), cmToM(1.88), cmToM(rug.z + rug.d / 2)]}
         receiveShadow
       >
-        <planeGeometry args={[cmToM(178), cmToM(224)]} />
+        <boxGeometry args={[cmToM(rug.w), cmToM(0.55), cmToM(rug.d)]} />
         <meshStandardMaterial
-          map={rugTex}
-          bumpMap={fabricBump}
-          bumpScale={0.002}
-          roughness={0.94}
+          map={rugTex.map}
+          bumpMap={rugTex.bumpMap}
+          bumpScale={0.0045}
+          color="#ffffff"
+          roughness={0.92}
+          metalness={0}
           polygonOffset
           polygonOffsetFactor={-1}
         />
@@ -747,8 +775,64 @@ export function BedroomFurniture({
         )}
       </EditableFurnitureGroup>
 
-      {/* Linee guida pavimento (solo quando armadio è in camera su parete Sud) */}
-      {wardrobeIsOnSouthWall && !wardrobeParked && (
+      {/* Quadri minimali dinamici (seguono lo switch Camera Layout A <-> Layout B senza mai finire dietro armadio o dentro muri) */}
+      {wallMode !== 'hidden' && (
+        <group>
+          {(() => {
+            const artY = wallMode === 'full' ? 116 : 84;
+            const artH = wallMode === 'full' ? 48 : 34;
+            const artW = 38;
+            if (daybedIsOnSouthWall) {
+              // Parete Sud interna (z = 370.2), rivolti a Nord (-Z), ricentrati sopra daybedLive
+              const xCenter = daybedLive.x + daybedLive.w / 2;
+              const x1 = Math.max(544, Math.min(698, Math.round(xCenter - 48)));
+              const x2 = x1 + 58;
+              return [
+                { x: x1, accent: '#c45a3d', shape: '#22252b' },
+                { x: x2, accent: '#23596d', shape: '#d69e3a' },
+              ].map((art, i) => (
+                <group key={`south-art-${i}`}>
+                  <BoxCm x={art.x} y={artY} z={370.0} w={artW} h={artH} d={1.8} color="#17191d" roughness={0.34} metalness={0.45} castShadow={false} />
+                  <BoxCm x={art.x + 2.5} y={artY + 2.5} z={369.5} w={artW - 5} h={artH - 5} d={0.6} color="#f2ece0" roughness={0.92} castShadow={false} />
+                  <BoxCm x={art.x + 7} y={artY + 7} z={369.2} w={artW * 0.42} h={artH - 16} d={0.4} color={art.accent} roughness={0.86} castShadow={false} />
+                  <BoxCm x={art.x + 18} y={artY + 12} z={369.1} w={artW * 0.34} h={artH * 0.36} d={0.4} color={art.shape} roughness={0.84} castShadow={false} />
+                </group>
+              ));
+            }
+            // Parete Ovest interna (x = 458.4), rivolti a Est (+X), ricentrati sopra daybedLive
+            const zCenter = daybedLive.z + daybedLive.d / 2;
+            const z1 = Math.max(40, Math.min(196, Math.round(zCenter - 48)));
+            const z2 = z1 + 58;
+            return [
+              { z: z1, accent: '#c45a3d', shape: '#22252b' },
+              { z: z2, accent: '#23596d', shape: '#d69e3a' },
+            ].map((art, i) => (
+              <group key={`west-art-${i}`}>
+                <BoxCm x={458.4} y={artY} z={art.z} w={1.8} h={artH} d={artW} color="#17191d" roughness={0.34} metalness={0.45} castShadow={false} />
+                <BoxCm x={460.0} y={artY + 2.5} z={art.z + 2.5} w={0.6} h={artH - 5} d={artW - 5} color="#f2ece0" roughness={0.92} castShadow={false} />
+                <BoxCm x={460.4} y={artY + 7} z={art.z + 7} w={0.4} h={artH - 16} d={artW * 0.42} color={art.accent} roughness={0.86} castShadow={false} />
+                <BoxCm x={460.5} y={artY + 12} z={art.z + 18} w={0.4} h={artH * 0.36} d={artW * 0.34} color={art.shape} roughness={0.84} castShadow={false} />
+              </group>
+            ));
+          })()}
+
+          {/* Quadro orizzontale minimale sopra la testiera del letto (solo pareti intere / Walk) */}
+          {wallMode === 'full' && (() => {
+            const zBedArt = Math.max(42, Math.min(242, Math.round(bedLive.z + bedLive.d / 2 - 44)));
+            return (
+              <group>
+                <BoxCm x={821.1} y={126} z={zBedArt} w={1.8} h={52} d={88} color="#17191d" roughness={0.34} metalness={0.45} castShadow={false} />
+                <BoxCm x={820.6} y={129} z={zBedArt + 3} w={0.6} h={46} d={82} color="#efe8da" roughness={0.92} castShadow={false} />
+                <BoxCm x={820.2} y={136} z={zBedArt + 13} w={0.4} h={30} d={32} color="#c45a3d" roughness={0.88} castShadow={false} />
+                <BoxCm x={820.2} y={142} z={zBedArt + 48} w={0.4} h={20} d={26} color="#26292f" roughness={0.84} castShadow={false} />
+              </group>
+            );
+          })()}
+        </group>
+      )}
+
+      {/* Linee guida pavimento (sia Layout B Armadio Sud sia Layout A Armadio Ovest) */}
+      {!wardrobeParked && (
         <>
           <primitive object={bedGapLine} />
           <primitive object={doorGapLine} />

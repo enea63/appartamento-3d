@@ -84,6 +84,8 @@ body,
   inset: 0;
   width: 100%;
   height: 100%;
+  z-index: 0;
+  isolation: isolate;
   touch-action: none;
   cursor: grab;
 }
@@ -1465,6 +1467,40 @@ body,
 }
 
 @media (max-width: 440px) {
+  .brand-card {
+    padding: 6px 9px;
+  }
+
+  .brand-title-row {
+    gap: 5px;
+  }
+
+  .brand-title {
+    font-size: 0.77rem;
+    white-space: nowrap;
+  }
+
+  .scale-badge {
+    font-size: 0.58rem;
+    padding: 1px 5px;
+  }
+
+  .modified-badge {
+    font-size: 0.54rem;
+    padding: 1px 4px;
+  }
+
+  .header-actions {
+    gap: 4px;
+  }
+
+  .hud-pill-btn,
+  .alert-toggle-btn {
+    padding: 0 9px;
+    gap: 4px;
+    min-height: 34px;
+  }
+
   .walk-top-panel {
     left: calc(8px + var(--safe-left));
     right: calc(8px + var(--safe-right));
@@ -1483,5 +1519,276 @@ body,
     min-height: 32px;
     flex: 1 1 auto;
     justify-content: center;
+  }
+}
+
+/* ==========================================================================
+   v7: Barra rapida 1-tap, Mini-Mappa 2D live, Metro Tap A->B, Slot S1/S2
+   ========================================================================== */
+
+.hud-top-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.hud-quick-bar {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0;
+}
+
+.hud-quick-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.quick-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  box-shadow: 0 6px 18px rgba(10, 12, 16, 0.2);
+  color: var(--ink-light);
+  font-family: var(--font-sans);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.quick-chip-btn:hover {
+  background: var(--glass-bg-strong);
+  border-color: var(--glass-border-strong);
+}
+
+.quick-chip-btn.is-active {
+  background: var(--ink-light);
+  color: #17191e;
+  border-color: var(--ink-light);
+}
+
+.quick-chip-btn.is-toggled {
+  background: var(--accent-sand-bg);
+  border-color: var(--accent-sand-border);
+  color: var(--accent-sand);
+}
+
+/* Mini-Mappa 2D Live */
+.minimap-chip {
+  pointer-events: auto;
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--glass-border-strong);
+  color: var(--ink-light);
+  font-size: 0.71rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-glass);
+  cursor: pointer;
+  z-index: 26;
+}
+
+.minimap-card {
+  pointer-events: auto;
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: rgba(19, 21, 27, 0.84);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow: var(--shadow-glass);
+  z-index: 26;
+}
+
+.minimap-card.is-orbit-wide {
+  top: calc(96px + var(--safe-top));
+  left: calc(12px + var(--safe-left));
+  width: 248px;
+}
+
+.minimap-chip.is-orbit-wide {
+  top: calc(96px + var(--safe-top));
+  left: calc(12px + var(--safe-left));
+}
+
+.minimap-card.is-orbit-mobile {
+  top: calc(92px + var(--safe-top));
+  left: calc(10px + var(--safe-left));
+  width: 196px;
+}
+
+/* Walk mode: basso a destra — lascia 100% libero il joystick a basso sinistra */
+.minimap-card.is-walk-pos {
+  right: calc(12px + var(--safe-right));
+  bottom: calc(20px + var(--safe-bottom));
+  width: 178px;
+}
+
+.minimap-chip.is-walk-pos {
+  right: calc(12px + var(--safe-right));
+  bottom: calc(20px + var(--safe-bottom));
+}
+
+.minimap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.minimap-title {
+  font-family: var(--font-mono);
+  font-size: 0.61rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  letter-spacing: 0.02em;
+}
+
+.minimap-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-subtle);
+  color: var(--ink-light);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.minimap-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  background: rgba(12, 14, 18, 0.55);
+}
+
+/* Strumento Metro (Tap A -> Tap B) */
+.measure-banner {
+  pointer-events: auto;
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(64px + var(--safe-bottom));
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--accent-sand-border);
+  color: var(--ink-light);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-glass);
+  z-index: 29;
+}
+
+.measure-banner strong {
+  font-family: var(--font-mono);
+  color: var(--accent-sand);
+}
+
+.measure-banner-btn {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-subtle);
+  color: var(--ink-light);
+  font-size: 0.66rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.measure-pin {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #e07a3d;
+  border: 2px solid #fff;
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.measure-pin.b {
+  background: #3c9ae0;
+}
+
+.measure-result-badge {
+  pointer-events: none;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(18, 20, 26, 0.92);
+  border: 1px solid var(--accent-sand-border);
+  color: #ffe2b0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.measure-delta {
+  color: rgba(244, 241, 234, 0.72);
+  font-weight: 500;
+  font-size: 9.2px;
+}
+
+/* Slot salvataggio rapidi S1 / S2 */
+.edit-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+@media (max-width: 767px) {
+  .minimap-card.is-walk-pos {
+    width: 162px;
+    right: calc(10px + var(--safe-right));
+    bottom: calc(20px + var(--safe-bottom));
+  }
+
+  .quick-chip-btn {
+    padding: 0 9px;
+    font-size: 0.68rem;
   }
 }

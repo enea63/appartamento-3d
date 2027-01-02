@@ -3,26 +3,33 @@ import {
   EDITABLE_FURNITURE_META,
   EXTERIOR_FEATURES,
   LAYOUT_STORAGE_KEY,
+  SLOT_1_STORAGE_KEY,
+  SLOT_2_STORAGE_KEY,
   WALK_CONFIG,
   WARDROBE_DEFAULTS,
   ZERO_TRANSFORM,
   analyzeApartmentLayout,
+  applyBedroomLayoutSwitch,
   applyBedroomPreset,
   clampTransformToWalls,
+  detectBedroomLayoutSwitch,
   isFurnitureLocked,
+  type BathSinkMode,
   type BedroomLayoutPresetId,
+  type BedroomLayoutSwitchId,
   type BedsideMode,
   type EditableFurnitureId,
   type FurnitureOverrides,
   type FurnitureRoomId,
   type LightingMode,
+  type MeasurePointCm,
   type RoomId,
   type ViewMode,
   type WalkPresetId,
   type WallMode,
 } from './data/floorplan';
 import { ApartmentScene } from './components/scene/ApartmentScene';
-import type { WalkInput } from './components/scene/FirstPersonController';
+import type { WalkInput, WalkPose } from './components/scene/FirstPersonController';
 import { HudOverlay } from './components/ui/HudOverlay';
 
 const WALL_CYCLE: WallMode[] = ['cutaway', 'full', 'hidden'];
@@ -32,21 +39,15 @@ interface LayoutSnapshot {
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   bedsideMode: BedsideMode;
+  bathSinkMode: BathSinkMode;
   overrides: FurnitureOverrides;
 }
 
-function loadSavedLayout(): LayoutSnapshot {
+function parseSnapshot(raw: string | null): LayoutSnapshot | null {
+  if (!raw) return null;
   try {
-    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
-    if (!raw) {
-      return {
-        wardrobeWidthCm: WARDROBE_DEFAULTS.widthCm,
-        wardrobeDepthCm: WARDROBE_DEFAULTS.depthCm,
-        bedsideMode: 'shelves',
-        overrides: {},
-      };
-    }
     const parsed = JSON.parse(raw) as Partial<LayoutSnapshot>;
+    if (!parsed || typeof parsed !== 'object') return null;
     return {
       wardrobeWidthCm:
         typeof parsed.wardrobeWidthCm === 'number'
@@ -57,17 +58,25 @@ function loadSavedLayout(): LayoutSnapshot {
           ? Math.max(WARDROBE_DEFAULTS.minDepthCm, Math.min(WARDROBE_DEFAULTS.maxDepthCm, Math.round(parsed.wardrobeDepthCm)))
           : WARDROBE_DEFAULTS.depthCm,
       bedsideMode: parsed.bedsideMode === 'nightstands' ? 'nightstands' : 'shelves',
+      bathSinkMode: parsed.bathSinkMode === 'shelf-slim' ? 'shelf-slim' : 'standard',
       overrides:
         parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {},
     };
   } catch {
-    return {
+    return null;
+  }
+}
+
+function loadSavedLayout(): LayoutSnapshot {
+  return (
+    parseSnapshot(window.localStorage.getItem(LAYOUT_STORAGE_KEY)) ?? {
       wardrobeWidthCm: WARDROBE_DEFAULTS.widthCm,
       wardrobeDepthCm: WARDROBE_DEFAULTS.depthCm,
       bedsideMode: 'shelves',
+      bathSinkMode: 'standard',
       overrides: {},
-    };
-  }
+    }
+  );
 }
 
 function cloneOverrides(o: FurnitureOverrides): FurnitureOverrides {
@@ -93,8 +102,24 @@ export function App() {
   const [awningOpen, setAwningOpen] = useState<boolean>(EXTERIOR_FEATURES.awning.defaultOpen);
   const [lightingMode, setLightingMode] = useState<LightingMode>('day');
   const [bedsideMode, setBedsideMode] = useState<BedsideMode>(initial.bedsideMode);
+  const [bathSinkMode, setBathSinkMode] = useState<BathSinkMode>(initial.bathSinkMode);
   const [constrainToWalls, setConstrainToWalls] = useState<boolean>(false); // SPENTO di default: spostamento libero!
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const [isTopView, setIsTopView] = useState(false);
+  const [topViewNonce, setTopViewNonce] = useState(0);
+  const prevBeforeTopViewRef = useRef<{ wallMode: WallMode } | null>(null);
+
+  const [measureMode, setMeasureMode] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState<[MeasurePointCm | null, MeasurePointCm | null]>([
+    null,
+    null,
+  ]);
+
+  const [slotHasData, setSlotHasData] = useState<[boolean, boolean]>(() => [
+    parseSnapshot(window.localStorage.getItem(SLOT_1_STORAGE_KEY)) !== null,
+    parseSnapshot(window.localStorage.getItem(SLOT_2_STORAGE_KEY)) !== null,
+  ]);
 
   const [wardrobeWidthCm, setWardrobeWidthCm] = useState<number>(initial.wardrobeWidthCm);
   const [wardrobeDepthCm, setWardrobeDepthCm] = useState<number>(initial.wardrobeDepthCm);
@@ -113,6 +138,7 @@ export function App() {
   const [walkFov, setWalkFov] = useState<number>(WALK_CONFIG.defaultFov);
   const [walkPassthrough, setWalkPassthrough] = useState(false);
   const walkInputRef = useRef<WalkInput>({ moveX: 0, moveY: 0 });
+  const walkPoseRef = useRef<WalkPose>({ xCm: 332, zCm: 352, yawRad: 0 });
 
   useEffect(() => {
     try {
@@ -120,19 +146,21 @@ export function App() {
         wardrobeWidthCm,
         wardrobeDepthCm,
         bedsideMode,
+        bathSinkMode,
         overrides,
       };
       window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore storage quota errors
     }
-  }, [wardrobeWidthCm, wardrobeDepthCm, bedsideMode, overrides]);
+  }, [wardrobeWidthCm, wardrobeDepthCm, bedsideMode, bathSinkMode, overrides]);
 
   const isModified = useMemo(() => {
     if (
       wardrobeWidthCm !== WARDROBE_DEFAULTS.widthCm ||
       wardrobeDepthCm !== WARDROBE_DEFAULTS.depthCm ||
-      bedsideMode !== 'shelves'
+      bedsideMode !== 'shelves' ||
+      bathSinkMode !== 'standard'
     ) {
       return true;
     }
@@ -142,7 +170,12 @@ export function App() {
       const lockChanged = typeof t.locked === 'boolean' && t.locked !== defLocked;
       return t.dxCm !== 0 || t.dzCm !== 0 || t.rotDeg !== 0 || lockChanged;
     });
-  }, [wardrobeWidthCm, wardrobeDepthCm, bedsideMode, overrides]);
+  }, [wardrobeWidthCm, wardrobeDepthCm, bedsideMode, bathSinkMode, overrides]);
+
+  const bedroomLayoutSwitch = useMemo<BedroomLayoutSwitchId>(
+    () => detectBedroomLayoutSwitch(overrides),
+    [overrides]
+  );
 
   const activeBedroomPreset = useMemo<BedroomLayoutPresetId | null>(() => {
     const w = overrides.wardrobe ?? ZERO_TRANSFORM;
@@ -166,8 +199,15 @@ export function App() {
   }, [wardrobeWidthCm, overrides]);
 
   const analysis = useMemo(
-    () => analyzeApartmentLayout(wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode),
-    [wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode]
+    () =>
+      analyzeApartmentLayout(
+        wardrobeWidthCm,
+        wardrobeDepthCm,
+        overrides,
+        bedsideMode,
+        bathSinkMode
+      ),
+    [wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode, bathSinkMode]
   );
 
   const captureSnapshot = useCallback(
@@ -175,9 +215,10 @@ export function App() {
       wardrobeWidthCm,
       wardrobeDepthCm,
       bedsideMode,
+      bathSinkMode,
       overrides: cloneOverrides(overrides),
     }),
-    [wardrobeWidthCm, wardrobeDepthCm, bedsideMode, overrides]
+    [wardrobeWidthCm, wardrobeDepthCm, bedsideMode, bathSinkMode, overrides]
   );
 
   const pushUndo = useCallback(() => {
@@ -193,6 +234,7 @@ export function App() {
       setWardrobeWidthCm(last.wardrobeWidthCm);
       setWardrobeDepthCm(last.wardrobeDepthCm);
       setBedsideMode(last.bedsideMode);
+      setBathSinkMode(last.bathSinkMode);
       setOverrides(last.overrides);
       return prev.slice(0, -1);
     });
@@ -206,6 +248,7 @@ export function App() {
       setWardrobeWidthCm(next.wardrobeWidthCm);
       setWardrobeDepthCm(next.wardrobeDepthCm);
       setBedsideMode(next.bedsideMode);
+      setBathSinkMode(next.bathSinkMode);
       setOverrides(next.overrides);
       return prev.slice(0, -1);
     });
@@ -229,14 +272,32 @@ export function App() {
   }, [handleUndoLayout, handleRedoLayout]);
 
   const handleSelectRoom = useCallback((room: RoomId) => {
+    setIsTopView(false);
     setActiveRoom(room);
     setTransitionNonce((n) => n + 1);
   }, []);
 
   const handleResetView = useCallback(() => {
+    setIsTopView(false);
     setActiveRoom('full');
     setTransitionNonce((n) => n + 1);
   }, []);
+
+  const handleToggleTopView = useCallback(() => {
+    setIsTopView((prev) => {
+      const next = !prev;
+      if (next) {
+        prevBeforeTopViewRef.current = { wallMode };
+        setViewMode('orbit');
+        setWallMode('cutaway');
+      } else if (prevBeforeTopViewRef.current) {
+        setWallMode(prevBeforeTopViewRef.current.wallMode);
+        prevBeforeTopViewRef.current = null;
+      }
+      setTopViewNonce((n) => n + 1);
+      return next;
+    });
+  }, [wallMode]);
 
   const handleCycleWalls = useCallback(() => {
     setWallMode((prev) => WALL_CYCLE[(WALL_CYCLE.indexOf(prev) + 1) % WALL_CYCLE.length]);
@@ -252,6 +313,104 @@ export function App() {
     pushUndo();
     setBedsideMode((prev) => (prev === 'shelves' ? 'nightstands' : 'shelves'));
   }, [pushUndo]);
+
+  const handleToggleBathSinkMode = useCallback(() => {
+    pushUndo();
+    setBathSinkMode((prev) => (prev === 'standard' ? 'shelf-slim' : 'standard'));
+    setOverrides((prev) => {
+      const curSink = prev.sink;
+      if (!curSink) return prev;
+      return {
+        ...prev,
+        sink: { dxCm: 0, dzCm: 0, rotDeg: 0, ...(typeof curSink.locked === 'boolean' ? { locked: curSink.locked } : {}) },
+      };
+    });
+  }, [pushUndo]);
+
+  const handleSwitchBedroomLayout = useCallback(
+    (target?: BedroomLayoutSwitchId) => {
+      pushUndo();
+      const nextTarget: BedroomLayoutSwitchId =
+        target ?? (bedroomLayoutSwitch === 'wardrobe-south' ? 'wardrobe-west' : 'wardrobe-south');
+      setOverrides((prev) =>
+        applyBedroomLayoutSwitch(nextTarget, wardrobeWidthCm, wardrobeDepthCm, prev)
+      );
+    },
+    [pushUndo, bedroomLayoutSwitch, wardrobeWidthCm, wardrobeDepthCm]
+  );
+
+  const handleChangeWardrobeWidth = useCallback(
+    (wCm: number) => {
+      setWardrobeWidthCm(wCm);
+      if (bedroomLayoutSwitch === 'wardrobe-west') {
+        setOverrides((prev) => applyBedroomLayoutSwitch('wardrobe-west', wCm, wardrobeDepthCm, prev));
+      }
+    },
+    [bedroomLayoutSwitch, wardrobeDepthCm]
+  );
+
+  const handleChangeWardrobeDepth = useCallback(
+    (dCm: number) => {
+      setWardrobeDepthCm(dCm);
+      if (bedroomLayoutSwitch === 'wardrobe-west') {
+        setOverrides((prev) => applyBedroomLayoutSwitch('wardrobe-west', wardrobeWidthCm, dCm, prev));
+      }
+    },
+    [bedroomLayoutSwitch, wardrobeWidthCm]
+  );
+
+  const handleToggleMeasureMode = useCallback(() => {
+    setMeasureMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setViewMode('orbit');
+        setEditMode(false);
+        setIsDraggingFurniture(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const handlePickMeasurePoint = useCallback((pt: MeasurePointCm) => {
+    setMeasurePoints(([a, b]) => {
+      if (!a || (a && b)) return [pt, null];
+      return [a, pt];
+    });
+  }, []);
+
+  const handleClearMeasure = useCallback(() => {
+    setMeasurePoints([null, null]);
+  }, []);
+
+  const handleSaveSlot = useCallback(
+    (slotIndex: 1 | 2) => {
+      const key = slotIndex === 1 ? SLOT_1_STORAGE_KEY : SLOT_2_STORAGE_KEY;
+      try {
+        window.localStorage.setItem(key, JSON.stringify(captureSnapshot()));
+        setSlotHasData((prev) => (slotIndex === 1 ? [true, prev[1]] : [prev[0], true]));
+      } catch {
+        // ignore quota errors
+      }
+    },
+    [captureSnapshot]
+  );
+
+  const handleLoadSlot = useCallback(
+    (slotIndex: 1 | 2): boolean => {
+      const key = slotIndex === 1 ? SLOT_1_STORAGE_KEY : SLOT_2_STORAGE_KEY;
+      const snap = parseSnapshot(window.localStorage.getItem(key));
+      if (!snap) return false;
+      pushUndo();
+      setWardrobeWidthCm(snap.wardrobeWidthCm);
+      setWardrobeDepthCm(snap.wardrobeDepthCm);
+      setBedsideMode(snap.bedsideMode);
+      setBathSinkMode(snap.bathSinkMode);
+      setOverrides(snap.overrides);
+      return true;
+    },
+    [pushUndo]
+  );
+
   const handleToggleConstrainToWalls = useCallback(() => setConstrainToWalls((prev) => !prev), []);
   const handleToggleDrawer = useCallback(() => setDrawerOpen((prev) => !prev), []);
 
@@ -270,19 +429,30 @@ export function App() {
     pushUndo();
     setWardrobeWidthCm(WARDROBE_DEFAULTS.widthCm);
     setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
-  }, [pushUndo]);
+    if (bedroomLayoutSwitch === 'wardrobe-west') {
+      setOverrides((prev) =>
+        applyBedroomLayoutSwitch('wardrobe-west', WARDROBE_DEFAULTS.widthCm, WARDROBE_DEFAULTS.depthCm, prev)
+      );
+    }
+  }, [pushUndo, bedroomLayoutSwitch]);
 
   const handleTestWardrobe275 = useCallback(() => {
     pushUndo();
     setWardrobeWidthCm(WARDROBE_DEFAULTS.altTestWidthCm);
     setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
-  }, [pushUndo]);
+    if (bedroomLayoutSwitch === 'wardrobe-west') {
+      setOverrides((prev) =>
+        applyBedroomLayoutSwitch('wardrobe-west', WARDROBE_DEFAULTS.altTestWidthCm, WARDROBE_DEFAULTS.depthCm, prev)
+      );
+    }
+  }, [pushUndo, bedroomLayoutSwitch]);
 
   const handleToggleEditMode = useCallback(() => {
     setEditMode((prev) => {
       const next = !prev;
       if (next) {
         setViewMode('orbit');
+        setMeasureMode(false);
         setSelectedFurnitureId((cur) => cur ?? 'wardrobe');
         setDrawerOpen(false);
       } else {
@@ -323,6 +493,7 @@ export function App() {
     (id: EditableFurnitureId) => {
       if (isFurnitureLocked(id, overrides)) return;
       setViewMode('orbit');
+      setMeasureMode(false);
       setEditMode(true);
       setDrawerOpen(false);
       setSelectedFurnitureId(id);
@@ -459,6 +630,8 @@ export function App() {
         setWardrobeWidthCm(WARDROBE_DEFAULTS.widthCm);
         setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
         setBedsideMode('shelves');
+      } else if (roomId === 'bagno') {
+        setBathSinkMode('standard');
       }
       setOverrides((prev) => {
         const next = cloneOverrides(prev);
@@ -476,6 +649,7 @@ export function App() {
     setWardrobeWidthCm(WARDROBE_DEFAULTS.widthCm);
     setWardrobeDepthCm(WARDROBE_DEFAULTS.depthCm);
     setBedsideMode('shelves');
+    setBathSinkMode('standard');
     setOverrides({});
   }, [pushUndo]);
 
@@ -484,10 +658,11 @@ export function App() {
       {
         unit: 'cm',
         scale: '1:50',
-        version: 6,
+        version: 7,
         wardrobeWidthCm,
         wardrobeDepthCm,
         bedsideMode,
+        bathSinkMode,
         overrides,
         analysisSummary: {
           warningCount: analysis.warningCount,
@@ -519,7 +694,7 @@ export function App() {
     } catch {
       // ignore
     }
-  }, [wardrobeWidthCm, wardrobeDepthCm, bedsideMode, overrides, analysis]);
+  }, [wardrobeWidthCm, wardrobeDepthCm, bedsideMode, bathSinkMode, overrides, analysis]);
 
   const handleImportJson = useCallback(
     (rawText: string): { ok: boolean; message: string } => {
@@ -528,6 +703,7 @@ export function App() {
           wardrobeWidthCm?: unknown;
           wardrobeDepthCm?: unknown;
           bedsideMode?: unknown;
+          bathSinkMode?: unknown;
           overrides?: Record<string, Partial<{ dxCm: unknown; dzCm: unknown; rotDeg: unknown; locked: unknown }>>;
         };
         if (!parsed || typeof parsed !== 'object') {
@@ -543,6 +719,8 @@ export function App() {
             : WARDROBE_DEFAULTS.depthCm;
         const nextBedside: BedsideMode =
           parsed.bedsideMode === 'nightstands' ? 'nightstands' : 'shelves';
+        const nextBathSink: BathSinkMode =
+          parsed.bathSinkMode === 'shelf-slim' ? 'shelf-slim' : 'standard';
 
         const nextOverrides: FurnitureOverrides = {};
         if (parsed.overrides && typeof parsed.overrides === 'object') {
@@ -564,6 +742,7 @@ export function App() {
         setWardrobeWidthCm(nextWidth);
         setWardrobeDepthCm(nextDepth);
         setBedsideMode(nextBedside);
+        setBathSinkMode(nextBathSink);
         setOverrides(nextOverrides);
         return { ok: true, message: 'Layout importato!' };
       } catch {
@@ -578,6 +757,8 @@ export function App() {
       const next: ViewMode = prev === 'walk' ? 'orbit' : 'walk';
       if (next === 'walk') {
         setEditMode(false);
+        setMeasureMode(false);
+        setIsTopView(false);
         setDrawerOpen(false);
         setIsDraggingFurniture(false);
         setWalkNonce((n) => n + 1);
@@ -613,6 +794,11 @@ export function App() {
         awningOpen={awningOpen}
         lightingMode={lightingMode}
         bedsideMode={bedsideMode}
+        bathSinkMode={bathSinkMode}
+        isTopView={isTopView}
+        topViewNonce={topViewNonce}
+        measureMode={measureMode}
+        measurePoints={measurePoints}
         wardrobeWidthCm={wardrobeWidthCm}
         wardrobeDepthCm={wardrobeDepthCm}
         analysis={analysis}
@@ -626,12 +812,14 @@ export function App() {
         walkFov={walkFov}
         walkPassthrough={walkPassthrough}
         walkInputRef={walkInputRef}
+        walkPoseRef={walkPoseRef}
         onSelectRoom={handleSelectRoom}
         onSelectFurniture={handleSelectFurniture}
         onDragStart={handleDragStart}
         onLongPressActivate={handleLongPressActivate}
         onDragMove={handleDragMove}
         onDragEnd={handleDragEnd}
+        onPickMeasurePoint={handlePickMeasurePoint}
       />
 
       <HudOverlay
@@ -641,6 +829,12 @@ export function App() {
         awningOpen={awningOpen}
         lightingMode={lightingMode}
         bedsideMode={bedsideMode}
+        bathSinkMode={bathSinkMode}
+        bedroomLayoutSwitch={bedroomLayoutSwitch}
+        isTopView={isTopView}
+        measureMode={measureMode}
+        measurePoints={measurePoints}
+        slotHasData={slotHasData}
         constrainToWalls={constrainToWalls}
         drawerOpen={drawerOpen}
         wardrobeWidthCm={wardrobeWidthCm}
@@ -658,17 +852,25 @@ export function App() {
         walkFov={walkFov}
         walkPassthrough={walkPassthrough}
         walkInputRef={walkInputRef}
+        walkPoseRef={walkPoseRef}
         onSelectRoom={handleSelectRoom}
         onCycleWalls={handleCycleWalls}
         onToggleLabels={handleToggleLabels}
         onToggleAwning={handleToggleAwning}
         onToggleLighting={handleToggleLighting}
         onToggleBedsideMode={handleToggleBedsideMode}
+        onToggleBathSinkMode={handleToggleBathSinkMode}
+        onSwitchBedroomLayout={handleSwitchBedroomLayout}
+        onToggleTopView={handleToggleTopView}
+        onToggleMeasureMode={handleToggleMeasureMode}
+        onClearMeasure={handleClearMeasure}
+        onSaveSlot={handleSaveSlot}
+        onLoadSlot={handleLoadSlot}
         onToggleConstrainToWalls={handleToggleConstrainToWalls}
         onResetView={handleResetView}
         onToggleDrawer={handleToggleDrawer}
-        onChangeWardrobeWidth={setWardrobeWidthCm}
-        onChangeWardrobeDepth={setWardrobeDepthCm}
+        onChangeWardrobeWidth={handleChangeWardrobeWidth}
+        onChangeWardrobeDepth={handleChangeWardrobeDepth}
         onResetWardrobe={handleResetWardrobe}
         onTestWardrobe275={handleTestWardrobe275}
         onApplyBedroomPreset={handleApplyBedroomPreset}

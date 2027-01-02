@@ -995,35 +995,62 @@ export function Structure({
         </group>
       )}
 
-      {/* Quadri minimali con cornice nero opaco (sopra divano su parete Ovest e sopra testiera in modalità Intere) */}
-      {showWallCladding && (
+      {/* Tende leggere semi-trasparenti bianco caldo/lino (finestra Camera e portafinestra Cucina) */}
+      {showOpenings && wallH > 25 && (
         <group>
-          {/* Dittico minimale sopra divano (visibile in Sezione e Intere) */}
-          {[
-            { z: 86, accent: '#c45a3d', shape: '#22252b' },
-            { z: 146, accent: '#23596d', shape: '#d69e3a' },
-          ].map((art, i) => {
-            const artY = wallMode === 'full' ? 116 : 84;
-            const artH = wallMode === 'full' ? 48 : 34;
-            const artW = 38;
+          {/* Portafinestra Cucina (x = 72..147, z = 2.6): 2 teli leggeri raccolti ai lati, luce 75 cm libera */}
+          {[61, 142].map((cx, idx) => {
+            const topY = Math.min(wallH - 2, 232);
+            const curH = Math.max(10, topY - 2.5);
             return (
-              <group key={`sofa-art-${i}`}>
-                <BoxCm x={458.4} y={artY} z={art.z} w={1.8} h={artH} d={artW} color="#17191d" roughness={0.34} metalness={0.45} castShadow={false} />
-                <BoxCm x={460.0} y={artY + 2.5} z={art.z + 2.5} w={0.6} h={artH - 5} d={artW - 5} color="#f2ece0" roughness={0.92} castShadow={false} />
-                <BoxCm x={460.4} y={artY + 7} z={art.z + 7} w={0.4} h={artH - 16} d={artW * 0.42} color={art.accent} roughness={0.86} castShadow={false} />
-                <BoxCm x={460.5} y={artY + 12} z={art.z + 18} w={0.4} h={artH * 0.36} d={artW * 0.34} color={art.shape} roughness={0.84} castShadow={false} />
+              <group key={`k-curt-${idx}`}>
+                {[0, 5.2, 10.4].map((ox, p) => (
+                  <mesh
+                    key={p}
+                    position={[cmToM(cx + ox + 2.5), cmToM(2.5 + curH / 2), cmToM(2.9 + (p % 2 === 0 ? 0.6 : -0.3))]}
+                  >
+                    <cylinderGeometry args={[cmToM(2.9), cmToM(3.1), cmToM(curH), 10]} />
+                    <meshPhysicalMaterial
+                      color="#f6f0e6"
+                      roughness={0.88}
+                      transparent
+                      opacity={0.46}
+                    />
+                  </mesh>
+                ))}
               </group>
             );
           })}
-
-          {/* Quadro orizzontale minimale sopra la testiera del letto (solo pareti intere / Walk) */}
           {showFullLintels && (
-            <group>
-              <BoxCm x={821.1} y={126} z={118} w={1.8} h={52} d={88} color="#17191d" roughness={0.34} metalness={0.45} castShadow={false} />
-              <BoxCm x={820.6} y={129} z={121} w={0.6} h={46} d={82} color="#efe8da" roughness={0.92} castShadow={false} />
-              <BoxCm x={820.2} y={136} z={131} w={0.4} h={30} d={32} color="#c45a3d" roughness={0.88} castShadow={false} />
-              <BoxCm x={820.2} y={142} z={166} w={0.4} h={20} d={26} color="#26292f" roughness={0.84} castShadow={false} />
-            </group>
+            <BoxCm x={58} y={232.5} z={1.5} w={104} h={1.8} d={1.8} color="#1b1e23" roughness={0.34} metalness={0.78} castShadow={false} />
+          )}
+
+          {/* Finestra Camera Nord (x = 573..695, z = -120.5): 2 teli raccolti ai lati sopra scrivania e termosifone */}
+          {wallH > 96 && [574.5, 672].map((cx, idx) => {
+            const botY = 84;
+            const topY = Math.min(wallH - 2, 244);
+            const curH = Math.max(8, topY - botY);
+            return (
+              <group key={`c-curt-${idx}`}>
+                {[0, 5.8, 11.6, 17.4].map((ox, p) => (
+                  <mesh
+                    key={p}
+                    position={[cmToM(cx + ox + 2.5), cmToM(botY + curH / 2), cmToM(-119.5 + (p % 2 === 0 ? 0.7 : -0.3))]}
+                  >
+                    <cylinderGeometry args={[cmToM(3.1), cmToM(3.4), cmToM(curH), 10]} />
+                    <meshPhysicalMaterial
+                      color="#f6f0e6"
+                      roughness={0.88}
+                      transparent
+                      opacity={0.46}
+                    />
+                  </mesh>
+                ))}
+              </group>
+            );
+          })}
+          {showFullLintels && (
+            <BoxCm x={568} y={244.5} z={-120.8} w={132} h={1.8} d={1.8} color="#1b1e23" roughness={0.34} metalness={0.78} castShadow={false} />
           )}
         </group>
       )}

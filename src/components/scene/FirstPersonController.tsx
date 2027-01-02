@@ -7,6 +7,7 @@ import {
   WALL_COLLIDERS,
   cmToM,
   getWalkFurnitureObstacles,
+  type BathSinkMode,
   type BedsideMode,
   type FurnitureOverrides,
   type Rect2D,
@@ -18,6 +19,12 @@ export interface WalkInput {
   moveY: number; // -1 indietro .. +1 avanti
 }
 
+export interface WalkPose {
+  xCm: number;
+  zCm: number;
+  yawRad: number;
+}
+
 interface FirstPersonControllerProps {
   active: boolean;
   presetId: WalkPresetId;
@@ -25,7 +32,9 @@ interface FirstPersonControllerProps {
   walkFov: number;
   passthrough: boolean;
   bedsideMode: BedsideMode;
+  bathSinkMode: BathSinkMode;
   walkInputRef: MutableRefObject<WalkInput>;
+  walkPoseRef: MutableRefObject<WalkPose>;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   overrides: FurnitureOverrides;
@@ -44,7 +53,7 @@ function circleIntersectsRect(cx: number, cz: number, r: number, rect: Rect2D): 
  * - Altezza occhi: 165 cm, FOV regolabile live 65°–95° (default 82°)
  * - Drag touch/stilo/mouse sul canvas per guardarsi intorno
  * - Joystick touch virtuale + WASD / Frecce
- * - Collisione cerchio-vs-AABB contro muri (inclusi muri finestra 30 cm e portante 37×25) e tutti i 14 arredi
+ * - Collisione cerchio-vs-AABB contro muri (inclusi muri finestra 30 cm e portante 37×25) e tutti i 15 arredi
  */
 export function FirstPersonController({
   active,
@@ -53,7 +62,9 @@ export function FirstPersonController({
   walkFov,
   passthrough,
   bedsideMode,
+  bathSinkMode,
   walkInputRef,
+  walkPoseRef,
   wardrobeWidthCm,
   wardrobeDepthCm,
   overrides,
@@ -78,7 +89,7 @@ export function FirstPersonController({
     let spawnZ = preset.positionCm[1];
     let spawnYaw = preset.yawRad;
 
-    // Se l'armadio è ruotato sulla parete Ovest (es. preset Scambio 245), posiziona "Davanti armadio" di fronte agli specchi
+    // Se l'armadio è ruotato sulla parete Ovest (Layout A), posiziona "Armadio" di fronte agli specchi
     if (presetId === 'davanti-armadio' && Math.abs(overrides.wardrobe?.rotDeg ?? 0) >= 45) {
       spawnX = 582;
       spawnZ = 160;
@@ -88,6 +99,7 @@ export function FirstPersonController({
     posCmRef.current = { x: spawnX, z: spawnZ };
     yawRef.current = spawnYaw;
     pitchRef.current = -0.04;
+    walkPoseRef.current = { xCm: spawnX, zCm: spawnZ, yawRad: spawnYaw };
 
     camera.rotation.order = 'YXZ';
     camera.position.set(cmToM(spawnX), cmToM(WALK_CONFIG.eyeHeightCm), cmToM(spawnZ));
@@ -185,7 +197,13 @@ export function FirstPersonController({
         const r = WALK_CONFIG.radiusCm;
         const obstacles: Rect2D[] = [
           ...WALL_COLLIDERS,
-          ...getWalkFurnitureObstacles(wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode),
+          ...getWalkFurnitureObstacles(
+            wardrobeWidthCm,
+            wardrobeDepthCm,
+            overrides,
+            bedsideMode,
+            bathSinkMode
+          ),
         ];
 
         const collidesAt = (cx: number, cz: number) =>
@@ -205,6 +223,12 @@ export function FirstPersonController({
       posCmRef.current.x = nextX;
       posCmRef.current.z = nextZ;
     }
+
+    walkPoseRef.current = {
+      xCm: posCmRef.current.x,
+      zCm: posCmRef.current.z,
+      yawRad: yawRef.current,
+    };
 
     camera.rotation.order = 'YXZ';
     camera.rotation.set(pitchRef.current, yawRef.current, 0);

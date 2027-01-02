@@ -9,6 +9,7 @@ import {
   getNearestObstacleMeasurement,
   getTransformedItemRect,
   type ApartmentAnalysis,
+  type BathSinkMode,
   type BedsideMode,
   type EditableFurnitureId,
   type FurnitureOverrides,
@@ -21,9 +22,11 @@ interface LabelsAndAlertsProps {
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   bedsideMode: BedsideMode;
+  bathSinkMode: BathSinkMode;
   overrides: FurnitureOverrides;
   analysis: ApartmentAnalysis;
   editMode: boolean;
+  measureMode?: boolean;
   selectedFurnitureId: EditableFurnitureId | null;
   onSelectRoom: (room: RoomId) => void;
 }
@@ -36,18 +39,27 @@ function LiveDimensionLine({
   wardrobeWidthCm,
   wardrobeDepthCm,
   bedsideMode,
+  bathSinkMode,
   overrides,
 }: {
   selectedId: EditableFurnitureId;
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   bedsideMode: BedsideMode;
+  bathSinkMode: BathSinkMode;
   overrides: FurnitureOverrides;
 }) {
   const measurement = useMemo(
     () =>
-      getNearestObstacleMeasurement(selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode),
-    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode]
+      getNearestObstacleMeasurement(
+        selectedId,
+        wardrobeWidthCm,
+        wardrobeDepthCm,
+        overrides,
+        bedsideMode,
+        bathSinkMode
+      ),
+    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode, bathSinkMode]
   );
 
   const lineObj = useMemo(() => {
@@ -118,14 +130,22 @@ export function LabelsAndAlerts({
   wardrobeWidthCm,
   wardrobeDepthCm,
   bedsideMode,
+  bathSinkMode,
   overrides,
   analysis,
   editMode,
+  measureMode = false,
   selectedFurnitureId,
   onSelectRoom,
 }: LabelsAndAlertsProps) {
   const showLiveQuota = editMode && selectedFurnitureId !== null;
   if (!visible && !showLiveQuota) return null;
+
+  const roomLabelStyle = measureMode ? ({ pointerEvents: 'none' } as const) : undefined;
+  const handleRoomClick = (room: RoomId) => {
+    if (measureMode) return;
+    onSelectRoom(room);
+  };
 
   const wardrobe = getTransformedItemRect('wardrobe', wardrobeWidthCm, wardrobeDepthCm, overrides);
   const washer = getTransformedItemRect('washer', wardrobeWidthCm, wardrobeDepthCm, overrides);
@@ -157,6 +177,7 @@ export function LabelsAndAlerts({
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
           bedsideMode={bedsideMode}
+          bathSinkMode={bathSinkMode}
           overrides={overrides}
         />
       )}
@@ -182,7 +203,7 @@ export function LabelsAndAlerts({
               center
               zIndexRange={LABEL_Z_RANGE}
             >
-              <div className="room-label" onClick={() => onSelectRoom('cucina')}>
+              <div className="room-label" style={roomLabelStyle} onClick={() => handleRoomClick('cucina')}>
                 <div className="room-label-name">Cucina</div>
                 <div className="room-label-dim">270×292 cm</div>
               </div>
@@ -191,11 +212,11 @@ export function LabelsAndAlerts({
 
           {(showRoomOverviewLabels || showBathDetails) && (
             <Html
-              position={[cmToM(364), cmToM(showBathDetails ? 16 : 30), cmToM(showBathDetails ? 140 : 138)]}
+              position={[cmToM(364), cmToM(showBathDetails ? 14 : 30), cmToM(showBathDetails ? 186 : 138)]}
               center
               zIndexRange={LABEL_Z_RANGE}
             >
-              <div className="room-label" onClick={() => onSelectRoom('bagno')}>
+              <div className="room-label" style={roomLabelStyle} onClick={() => handleRoomClick('bagno')}>
                 <div className="room-label-name">Bagno</div>
                 <div className="room-label-dim">168×272 cm</div>
               </div>
@@ -208,7 +229,7 @@ export function LabelsAndAlerts({
               center
               zIndexRange={LABEL_Z_RANGE}
             >
-              <div className="room-label" onClick={() => onSelectRoom('disimpegno')}>
+              <div className="room-label" style={roomLabelStyle} onClick={() => handleRoomClick('disimpegno')}>
                 <div className="room-label-name">Disimpegno</div>
                 <div className="room-label-dim">168×90 · libero</div>
               </div>
@@ -221,7 +242,7 @@ export function LabelsAndAlerts({
               center
               zIndexRange={LABEL_Z_RANGE}
             >
-              <div className="room-label" onClick={() => onSelectRoom('camera')}>
+              <div className="room-label" style={roomLabelStyle} onClick={() => handleRoomClick('camera')}>
                 <div className="room-label-name">Camera</div>
                 <div className="room-label-dim">312×372 cm</div>
               </div>
@@ -274,14 +295,22 @@ export function LabelsAndAlerts({
               <Html position={[cmToM(washer.x + washer.w / 2), cmToM(108), cmToM(washer.z + washer.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
                 <div className="fixture-label">Lavatrice 90° · oblò Est</div>
               </Html>
-              <Html position={[cmToM(408), cmToM(135), cmToM(212)]} center zIndexRange={LABEL_Z_RANGE}>
+              <Html position={[cmToM(408), cmToM(126), cmToM(232)]} center zIndexRange={LABEL_Z_RANGE}>
                 <div className="fixture-label">Walk-in 120×80</div>
               </Html>
-              <Html position={[cmToM(422), cmToM(72), cmToM(128)]} center zIndexRange={LABEL_Z_RANGE}>
+              <Html position={[cmToM(422), cmToM(72), cmToM(108)]} center zIndexRange={LABEL_Z_RANGE}>
                 <div className="fixture-label">Respiro {analysis.gaps.bidetToShowerCm} cm</div>
               </Html>
-              <Html position={[cmToM(290), cmToM(118), cmToM(170)]} center zIndexRange={LABEL_Z_RANGE}>
-                <div className="fixture-label">Porta-asciugamani</div>
+              <Html
+                position={[cmToM(bathSinkMode === 'shelf-slim' ? 305 : 290), cmToM(118), cmToM(bathSinkMode === 'shelf-slim' ? 148 : 170)]}
+                center
+                zIndexRange={LABEL_Z_RANGE}
+              >
+                <div className="fixture-label">
+                  {bathSinkMode === 'shelf-slim'
+                    ? `Mensola + Slim · ${analysis.gaps.bathSinkToShowerCm} cm`
+                    : 'Porta-asciugamani'}
+                </div>
               </Html>
             </>
           )}
@@ -295,14 +324,24 @@ export function LabelsAndAlerts({
                 <div className="fixture-label">Libreria ad angolo</div>
               </Html>
               <Html position={[cmToM(daybed.x + daybed.w / 2), cmToM(95), cmToM(daybed.z + daybed.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
-                <div className="fixture-label">Divano (a nicchia PC)</div>
+                <div className="fixture-label">
+                  {daybed.z > 250 ? 'Divano (parete Sud)' : 'Divano (a nicchia PC)'}
+                </div>
               </Html>
-              <Html position={[cmToM(wallMirror.x + 12), cmToM(188), cmToM(wallMirror.z + wallMirror.d / 2)]} center zIndexRange={LABEL_Z_RANGE}>
+              <Html
+                position={[
+                  cmToM(wallMirror.x < 500 ? wallMirror.x + 38 : wallMirror.x + wallMirror.w / 2),
+                  cmToM(188),
+                  cmToM(wallMirror.z + wallMirror.d / 2),
+                ]}
+                center
+                zIndexRange={LABEL_Z_RANGE}
+              >
                 <div className="fixture-label">Specchio parete</div>
               </Html>
               <Html
                 position={[
-                  cmToM(LOAD_BEARING_PILLAR.x + LOAD_BEARING_PILLAR.w / 2),
+                  cmToM(LOAD_BEARING_PILLAR.x + LOAD_BEARING_PILLAR.w / 2 + 24),
                   cmToM(145),
                   cmToM(LOAD_BEARING_PILLAR.z + 12),
                 ]}

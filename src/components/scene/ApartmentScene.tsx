@@ -8,10 +8,12 @@ import {
   CAMERA_PRESETS,
   cmToM,
   type ApartmentAnalysis,
+  type BathSinkMode,
   type BedsideMode,
   type EditableFurnitureId,
   type FurnitureOverrides,
   type LightingMode,
+  type MeasurePointCm,
   type RoomId,
   type ViewMode,
   type WalkPresetId,
@@ -23,7 +25,8 @@ import { BathroomFurniture } from './BathroomFurniture';
 import { BedroomFurniture } from './BedroomFurniture';
 import { ElectricalFixtures } from './ElectricalFixtures';
 import { LabelsAndAlerts } from './LabelsAndAlerts';
-import { FirstPersonController, type WalkInput } from './FirstPersonController';
+import { MeasureTool3D } from './MeasureTool3D';
+import { FirstPersonController, type WalkInput, type WalkPose } from './FirstPersonController';
 
 interface ApartmentSceneProps {
   activeRoom: RoomId;
@@ -33,6 +36,11 @@ interface ApartmentSceneProps {
   awningOpen: boolean;
   lightingMode: LightingMode;
   bedsideMode: BedsideMode;
+  bathSinkMode: BathSinkMode;
+  isTopView: boolean;
+  topViewNonce: number;
+  measureMode: boolean;
+  measurePoints: [MeasurePointCm | null, MeasurePointCm | null];
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   analysis: ApartmentAnalysis;
@@ -46,12 +54,14 @@ interface ApartmentSceneProps {
   walkFov: number;
   walkPassthrough: boolean;
   walkInputRef: MutableRefObject<WalkInput>;
+  walkPoseRef: MutableRefObject<WalkPose>;
   onSelectRoom: (room: RoomId) => void;
   onSelectFurniture: (id: EditableFurnitureId) => void;
   onDragStart: (id: EditableFurnitureId) => void;
   onLongPressActivate: (id: EditableFurnitureId) => void;
   onDragMove: (id: EditableFurnitureId, dxCm: number, dzCm: number) => void;
   onDragEnd: () => void;
+  onPickMeasurePoint: (pt: MeasurePointCm) => void;
 }
 
 /** Environment map procedurale leggera via RoomEnvironment per riflessi realistici su specchi, vetri e metalli */
@@ -85,10 +95,14 @@ function StudioEnvironment({ lightingMode }: { lightingMode: LightingMode }) {
 function CameraRig({
   activeRoom,
   transitionNonce,
+  isTopView,
+  topViewNonce,
   orbitEnabled,
 }: {
   activeRoom: RoomId;
   transitionNonce: number;
+  isTopView: boolean;
+  topViewNonce: number;
   orbitEnabled: boolean;
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
@@ -96,8 +110,40 @@ function CameraRig({
   const isTransitioningRef = useRef(false);
   const desiredPosRef = useRef(new THREE.Vector3());
   const desiredTargetRef = useRef(new THREE.Vector3());
+  const prev3DCamRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
+  const lastTopViewRef = useRef(false);
+
+  // Transizione verso vista zenitale "Dall'alto" o ritorno all'inquadratura 3D salvata
+  useEffect(() => {
+    if (topViewNonce === 0) return;
+
+    if (isTopView) {
+      if (!lastTopViewRef.current) {
+        prev3DCamRef.current = {
+          pos: camera.position.clone(),
+          target: controlsRef.current
+            ? controlsRef.current.target.clone()
+            : new THREE.Vector3(cmToM(405), cmToM(30), cmToM(118)),
+        };
+      }
+      const aspect = size.width / Math.max(1, size.height);
+      const vHalfTan = Math.tan(THREE.MathUtils.degToRad(19));
+      const heightM = Math.max(11.0, 3.25 / vHalfTan, 4.85 / (vHalfTan * aspect));
+      desiredTargetRef.current.set(cmToM(398), 0, cmToM(120));
+      // Minimo offset +Z così Nord/Balcone resta in alto sullo schermo
+      desiredPosRef.current.set(cmToM(398), heightM, cmToM(120) + 0.002);
+      isTransitioningRef.current = true;
+    } else if (lastTopViewRef.current && prev3DCamRef.current) {
+      desiredPosRef.current.copy(prev3DCamRef.current.pos);
+      desiredTargetRef.current.copy(prev3DCamRef.current.target);
+      isTransitioningRef.current = true;
+    }
+    lastTopViewRef.current = isTopView;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isTopView, topViewNonce, size.width, size.height]);
 
   useEffect(() => {
+    if (isTopView) return;
     const preset = CAMERA_PRESETS.find((p) => p.id === activeRoom) ?? CAMERA_PRESETS[0];
     const baseTarget = new THREE.Vector3(
       cmToM(preset.targetCm[0]),
@@ -131,11 +177,11 @@ function CameraRig({
     } else {
       isTransitioningRef.current = true;
     }
-  }, [activeRoom, transitionNonce, camera, size.width, size.height]);
+  }, [activeRoom, transitionNonce, isTopView, camera, size.width, size.height]);
 
   useFrame((_, delta) => {
     if (!isTransitioningRef.current || !controlsRef.current || !orbitEnabled) return;
-    const t = 1 - Math.exp(-5.5 * Math.min(delta, 0.05));
+    const t = 1 - Math.exp(-5.8 * Math.min(delta, 0.05));
     camera.position.lerp(desiredPosRef.current, t);
     controlsRef.current.target.lerp(desiredTargetRef.current, t);
     controlsRef.current.update();
@@ -161,10 +207,10 @@ function CameraRig({
       rotateSpeed={0.8}
       zoomSpeed={0.95}
       panSpeed={0.85}
-      minPolarAngle={0.1}
+      minPolarAngle={0.0005}
       maxPolarAngle={Math.PI / 2 - 0.05}
       minDistance={2.2}
-      maxDistance={26}
+      maxDistance={38}
       touches={{
         ONE: THREE.TOUCH.ROTATE,
         TWO: THREE.TOUCH.DOLLY_PAN,
@@ -184,6 +230,11 @@ export function ApartmentScene({
   awningOpen,
   lightingMode,
   bedsideMode,
+  bathSinkMode,
+  isTopView,
+  topViewNonce,
+  measureMode,
+  measurePoints,
   wardrobeWidthCm,
   wardrobeDepthCm,
   analysis,
@@ -197,17 +248,19 @@ export function ApartmentScene({
   walkFov,
   walkPassthrough,
   walkInputRef,
+  walkPoseRef,
   onSelectRoom,
   onSelectFurniture,
   onDragStart,
   onLongPressActivate,
   onDragMove,
   onDragEnd,
+  onPickMeasurePoint,
 }: ApartmentSceneProps) {
   const [contextLost, setContextLost] = useState(false);
   const effectiveWallMode: WallMode = viewMode === 'walk' ? 'full' : wallMode;
   const isEvening = lightingMode === 'evening';
-  const allowLongPress = viewMode === 'orbit';
+  const allowLongPress = viewMode === 'orbit' && !measureMode;
   const bgHex = isEvening ? '#171a22' : '#eae5dc';
 
   return (
@@ -215,7 +268,7 @@ export function ApartmentScene({
       <Canvas
         shadows="soft"
         dpr={[1, 2]}
-        camera={{ fov: 38, near: 0.05, far: 80, position: [4.05, 7.6, 9.8] }}
+        camera={{ fov: 38, near: 0.05, far: 100, position: [4.05, 7.6, 9.8] }}
         gl={{
           antialias: true,
           powerPreference: 'high-performance',
@@ -236,11 +289,11 @@ export function ApartmentScene({
         }}
       >
         <color attach="background" args={[bgHex]} />
-        <fog attach="fog" args={[bgHex, 26, 54]} />
+        <fog attach="fog" args={[bgHex, 38, 74]} />
 
         <StudioEnvironment lightingMode={lightingMode} />
 
-        {/* Illuminazione Giorno / Sera (3000K-3500K in Sera) */}
+        {/* Illuminazione Giorno / Notte (3000K-3500K in Notte) */}
         <hemisphereLight
           args={
             isEvening
@@ -263,7 +316,7 @@ export function ApartmentScene({
           shadow-bias={-0.0003}
           shadow-normalBias={0.02}
         />
-        {/* Luce naturale finestra Nord (lunare tenue in Sera) */}
+        {/* Luce naturale finestra Nord (lunare tenue in Notte) */}
         <directionalLight
           position={[4.5, 4.2, -9.5]}
           intensity={isEvening ? 0.14 : 0.62}
@@ -276,7 +329,7 @@ export function ApartmentScene({
           color={isEvening ? '#52443a' : '#f8ede0'}
         />
 
-        {/* Luci calde interne ~3000K-3300K (attive in Sera e potenziate in Walk) */}
+        {/* Luci calde interne ~3000K-3300K (attive in Notte e potenziate in Walk) */}
         {(isEvening || viewMode === 'walk') && (
           <>
             {/* Retroilluminazione testiera letto (3000K) */}
@@ -295,21 +348,35 @@ export function ApartmentScene({
               decay={2}
               color="#ffd69e"
             />
-            {/* Cucina lineare (sottopensile calda) */}
+            {/* Cucina lineare (diffusa + barra LED sottopensile calda) */}
             <pointLight
               position={[cmToM(188), cmToM(178), cmToM(168)]}
-              intensity={isEvening ? 3.2 : 0.85}
+              intensity={isEvening ? 2.8 : 0.85}
               distance={6.8}
               decay={2}
               color="#ffdca8"
             />
-            {/* Bagno */}
+            <pointLight
+              position={[cmToM(232), cmToM(135), cmToM(170)]}
+              intensity={isEvening ? 1.8 : 0.45}
+              distance={4.2}
+              decay={2}
+              color="#ffbe73"
+            />
+            {/* Bagno (diffusa + specchio retroilluminato LED caldo 3000K) */}
             <pointLight
               position={[cmToM(352), cmToM(210), cmToM(120)]}
-              intensity={isEvening ? 2.6 : 0.8}
+              intensity={isEvening ? 2.2 : 0.8}
               distance={5.8}
               decay={2}
               color="#fff0d6"
+            />
+            <pointLight
+              position={[cmToM(298), cmToM(146), cmToM(118)]}
+              intensity={isEvening ? 1.7 : 0.35}
+              distance={3.6}
+              decay={2}
+              color="#ffb86b"
             />
             {/* Disimpegno / ingresso */}
             <pointLight
@@ -344,7 +411,7 @@ export function ApartmentScene({
           wallMode={effectiveWallMode}
           activeRoom={activeRoom}
           awningOpen={awningOpen}
-          disableRoomClick={editMode || viewMode === 'walk'}
+          disableRoomClick={editMode || viewMode === 'walk' || measureMode}
           doorSwingSeverity={
             analysis.gaps.wardrobeToDoorSwingCm < -10
               ? 'collision'
@@ -358,7 +425,7 @@ export function ApartmentScene({
         <ElectricalFixtures wallMode={effectiveWallMode} lightingMode={lightingMode} />
 
         <KitchenFurniture
-          editMode={editMode && viewMode === 'orbit'}
+          editMode={editMode && viewMode === 'orbit' && !measureMode}
           allowLongPress={allowLongPress}
           lightingMode={lightingMode}
           selectedId={selectedFurnitureId}
@@ -371,8 +438,10 @@ export function ApartmentScene({
           onDragEnd={onDragEnd}
         />
         <BathroomFurniture
-          editMode={editMode && viewMode === 'orbit'}
+          editMode={editMode && viewMode === 'orbit' && !measureMode}
           allowLongPress={allowLongPress}
+          bathSinkMode={bathSinkMode}
+          lightingMode={lightingMode}
           selectedId={selectedFurnitureId}
           overrides={overrides}
           itemSeverities={analysis.itemSeverities}
@@ -387,9 +456,10 @@ export function ApartmentScene({
           wardrobeDepthCm={wardrobeDepthCm}
           bedsideMode={bedsideMode}
           lightingMode={lightingMode}
+          wallMode={effectiveWallMode}
           allowLongPress={allowLongPress}
           analysis={analysis}
-          editMode={editMode && viewMode === 'orbit'}
+          editMode={editMode && viewMode === 'orbit' && !measureMode}
           selectedId={selectedFurnitureId}
           overrides={overrides}
           onSelectItem={onSelectFurniture}
@@ -399,15 +469,23 @@ export function ApartmentScene({
           onDragEnd={onDragEnd}
         />
 
+        <MeasureTool3D
+          active={measureMode && viewMode === 'orbit'}
+          points={measurePoints}
+          onPickPoint={onPickMeasurePoint}
+        />
+
         <LabelsAndAlerts
-          visible={showLabels && viewMode === 'orbit'}
+          visible={showLabels && viewMode === 'orbit' && !isTopView}
           activeRoom={activeRoom}
           wardrobeWidthCm={wardrobeWidthCm}
           wardrobeDepthCm={wardrobeDepthCm}
           bedsideMode={bedsideMode}
+          bathSinkMode={bathSinkMode}
           overrides={overrides}
           analysis={analysis}
           editMode={editMode && viewMode === 'orbit'}
+          measureMode={measureMode}
           selectedFurnitureId={selectedFurnitureId}
           onSelectRoom={onSelectRoom}
         />
@@ -416,6 +494,8 @@ export function ApartmentScene({
           <CameraRig
             activeRoom={activeRoom}
             transitionNonce={transitionNonce}
+            isTopView={isTopView}
+            topViewNonce={topViewNonce}
             orbitEnabled={!isDraggingFurniture}
           />
         ) : (
@@ -426,7 +506,9 @@ export function ApartmentScene({
             walkFov={walkFov}
             passthrough={walkPassthrough}
             bedsideMode={bedsideMode}
+            bathSinkMode={bathSinkMode}
             walkInputRef={walkInputRef}
+            walkPoseRef={walkPoseRef}
             wardrobeWidthCm={wardrobeWidthCm}
             wardrobeDepthCm={wardrobeDepthCm}
             overrides={overrides}

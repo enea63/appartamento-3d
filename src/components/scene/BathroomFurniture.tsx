@@ -5,16 +5,21 @@ import {
   cmToM,
   getBaseFurnitureRect,
   isFurnitureLocked,
+  type BathSinkMode,
   type CheckSeverity,
   type EditableFurnitureId,
   type FurnitureOverrides,
+  type LightingMode,
 } from '../../data/floorplan';
+import { createSoftGlowTexture } from '../../utils/pbrMaterials';
 import { BoxCm } from './BoxCm';
 import { EditableFurnitureGroup } from './EditableFurnitureGroup';
 
 interface BathroomFurnitureProps {
   editMode: boolean;
   allowLongPress: boolean;
+  bathSinkMode: BathSinkMode;
+  lightingMode: LightingMode;
   selectedId: EditableFurnitureId | null;
   overrides: FurnitureOverrides;
   itemSeverities: Record<EditableFurnitureId, CheckSeverity>;
@@ -29,14 +34,17 @@ interface BathroomFurnitureProps {
  * Bagno 168 × 272 cm:
  * - Termosifone incassato nella nicchia da 9 cm (sporge 1.5 cm)
  * - Lavatrice in angolo NW ruotata di 90° (oblò Est +X)
- * - Mobile lavabo sospeso + porta-asciugamani nero opaco accanto al lavabo
+ * - Switch 1-tap Lavabo Standard <-> Mensola Castagno + Lavabo Appoggio + Mobiletto Slim (a sinistra/Sud)
+ *   con riposizionamento automatico porta-asciugamani e specchio retroilluminato LED caldo 3000K
  * - WC (z=18) e Bidet (z=72) con 42 cm liberi verso l'ingresso walk-in
  * - Doccia WALK-IN 120 × 80 cm: SOLO vetro fisso lato lungo 120 cm (NO vetro 80 cm),
- *   colonna/soffione su parete Sud opposta, barra stabilizzatrice superiore e 2 ganci doppi accappatoio fuori ingresso.
+ *   colonna/soffione su parete Sud opposta e 2 ganci doppi accappatoio fuori ingresso.
  */
 export function BathroomFurniture({
   editMode,
   allowLongPress,
+  bathSinkMode,
+  lightingMode,
   selectedId,
   overrides,
   itemSeverities,
@@ -46,13 +54,18 @@ export function BathroomFurniture({
   onDragMove,
   onDragEnd,
 }: BathroomFurnitureProps) {
-  const { radiator, washingMachine, sink, wc, bidet, shower, accessories } = BATHROOM_FURNITURE;
+  const { radiator, washingMachine, sink, shelfSlimSink, wc, bidet, shower, accessories } =
+    BATHROOM_FURNITURE;
+  const isEvening = lightingMode === 'evening';
 
-  const washerBase = getBaseFurnitureRect('washer', 245, 62);
-  const sinkBase = getBaseFurnitureRect('sink', 245, 62);
-  const wcBase = getBaseFurnitureRect('wc', 245, 62);
-  const bidetBase = getBaseFurnitureRect('bidet', 245, 62);
-  const showerBase = getBaseFurnitureRect('shower', 245, 62);
+  const glowTex = useMemo(() => createSoftGlowTexture(), []);
+  useEffect(() => () => glowTex.dispose(), [glowTex]);
+
+  const washerBase = getBaseFurnitureRect('washer', 245, 62, bathSinkMode);
+  const sinkBase = getBaseFurnitureRect('sink', 245, 62, bathSinkMode);
+  const wcBase = getBaseFurnitureRect('wc', 245, 62, bathSinkMode);
+  const bidetBase = getBaseFurnitureRect('bidet', 245, 62, bathSinkMode);
+  const showerBase = getBaseFurnitureRect('shower', 245, 62, bathSinkMode);
 
   const clearanceOutline = useMemo(() => {
     const x1 = cmToM(washingMachine.x + washingMachine.w);
@@ -82,6 +95,9 @@ export function BathroomFurniture({
       (clearanceOutline.material as THREE.Material).dispose();
     };
   }, [clearanceOutline]);
+
+  const mirrorCenterZ = bathSinkMode === 'shelf-slim' ? shelfSlimSink.vessel.cz : sink.z + sink.d / 2;
+  const mirrorW = bathSinkMode === 'shelf-slim' ? 62 : sink.d - 8;
 
   return (
     <group>
@@ -162,11 +178,11 @@ export function BathroomFurniture({
         <primitive object={clearanceOutline} />
       </EditableFurnitureGroup>
 
-      {/* Mobile lavabo sospeso su parete Ovest */}
+      {/* Mobile lavabo su parete Ovest: Standard sospeso OPPURE Mensola castagno + Appoggio + Mobiletto Slim */}
       <EditableFurnitureGroup
         id="sink"
         baseRect={sinkBase}
-        heightCm={sink.h}
+        heightCm={bathSinkMode === 'shelf-slim' ? 105 : sink.h}
         transform={overrides.sink}
         editMode={editMode}
         isSelected={selectedId === 'sink'}
@@ -179,26 +195,162 @@ export function BathroomFurniture({
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
       >
-        <BoxCm x={sink.x} y={48} z={sink.z} w={sink.w} h={34} d={sink.d} color="#b8a186" roughness={0.48} />
-        <BoxCm x={sink.x} y={82} z={sink.z - 1} w={sink.w + 1} h={4} d={sink.d + 2} color="#f7f7f5" roughness={0.18} />
-        <BoxCm x={sink.x + 8} y={85.2} z={sink.z + 10} w={27} h={1.2} d={44} color="#dce2e6" roughness={0.15} />
-        <BoxCm x={sink.x + 3} y={86} z={sink.z + 30.5} w={3.5} h={14} d={2.8} color="#282b30" roughness={0.32} metalness={0.82} />
-        <BoxCm x={sink.x + 4} y={98} z={sink.z + 30.5} w={13} h={2.2} d={2.8} color="#282b30" roughness={0.32} metalness={0.82} />
-        {/* Specchio retroilluminato filo parete */}
-        <mesh position={[cmToM(sink.x - 0.2), cmToM(145), cmToM(sink.z + sink.d / 2)]}>
-          <boxGeometry args={[cmToM(1.8), cmToM(72), cmToM(sink.d - 8)]} />
-          <meshPhysicalMaterial color="#dae6ee" roughness={0.04} metalness={0.94} reflectivity={0.95} />
-        </mesh>
-      </EditableFurnitureGroup>
+        {bathSinkMode === 'standard' ? (
+          <>
+            <BoxCm x={sink.x} y={48} z={sink.z} w={sink.w} h={34} d={sink.d} color="#b8a186" roughness={0.48} />
+            <BoxCm x={sink.x} y={82} z={sink.z - 1} w={sink.w + 1} h={4} d={sink.d + 2} color="#f7f7f5" roughness={0.18} />
+            <BoxCm x={sink.x + 8} y={85.2} z={sink.z + 10} w={27} h={1.2} d={44} color="#dce2e6" roughness={0.15} />
+            <BoxCm x={sink.x + 3} y={86} z={sink.z + 30.5} w={3.5} h={14} d={2.8} color="#282b30" roughness={0.32} metalness={0.82} />
+            <BoxCm x={sink.x + 4} y={98} z={sink.z + 30.5} w={13} h={2.2} d={2.8} color="#282b30" roughness={0.32} metalness={0.82} />
+            {/* Porta-asciugamani parete Ovest accanto al lavabo (solidale al gruppo sink) */}
+            <group>
+              <BoxCm x={accessories.towelHolder.x + 0.8} y={accessories.towelHolder.y} z={accessories.towelHolder.z} w={6} h={2.2} d={2.2} color="#23262b" roughness={0.35} metalness={0.82} />
+              <BoxCm x={accessories.towelHolder.x + 0.8} y={accessories.towelHolder.y} z={accessories.towelHolder.z + accessories.towelHolder.d} w={6} h={2.2} d={2.2} color="#23262b" roughness={0.35} metalness={0.82} />
+              <BoxCm x={accessories.towelHolder.x + 5.8} y={accessories.towelHolder.y + 0.2} z={accessories.towelHolder.z} w={1.8} h={1.8} d={accessories.towelHolder.d + 2.2} color="#23262b" roughness={0.35} metalness={0.82} />
+              <BoxCm x={accessories.towelHolder.x + 4.8} y={accessories.towelHolder.y - 28} z={accessories.towelHolder.z + 4} w={3.6} h={30} d={18} color="#ddd3c4" roughness={0.9} />
+            </group>
+          </>
+        ) : (
+          <>
+            {/* Mensola/top principale in legno castagno caldo (prof. 46 cm, largh. 68 cm) */}
+            <BoxCm
+              x={shelfSlimSink.shelf.x}
+              y={shelfSlimSink.shelf.y}
+              z={shelfSlimSink.shelf.z}
+              w={shelfSlimSink.shelf.w}
+              h={shelfSlimSink.shelf.thicknessCm}
+              d={shelfSlimSink.shelf.d}
+              color="#7d4d2d"
+              roughness={0.44}
+            />
+            {/* Ripiano inferiore coordinato leggero + staffe nero opaco */}
+            <BoxCm
+              x={shelfSlimSink.shelf.x}
+              y={46}
+              z={shelfSlimSink.shelf.z + 2}
+              w={38}
+              h={3}
+              d={64}
+              color="#7d4d2d"
+              roughness={0.46}
+            />
+            {[shelfSlimSink.shelf.z + 8, shelfSlimSink.shelf.z + shelfSlimSink.shelf.d - 10].map((bz, idx) => (
+              <BoxCm key={idx} x={shelfSlimSink.shelf.x} y={66} z={bz} w={34} h={11} d={2.2} color="#1b1e23" roughness={0.34} metalness={0.78} />
+            ))}
+            {/* Sifone cilindrico d'arredo nero opaco sotto la mensola */}
+            <mesh position={[cmToM(shelfSlimSink.vessel.cx), cmToM(70), cmToM(shelfSlimSink.vessel.cz)]}>
+              <cylinderGeometry args={[0.022, 0.022, 0.14, 16]} />
+              <meshStandardMaterial color="#181a1f" roughness={0.28} metalness={0.85} />
+            </mesh>
+            <mesh position={[cmToM(shelfSlimSink.vessel.cx - 12), cmToM(64), cmToM(shelfSlimSink.vessel.cz)]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.018, 0.018, 0.24, 14]} />
+              <meshStandardMaterial color="#181a1f" roughness={0.28} metalness={0.85} />
+            </mesh>
 
-      {/* PORTA-ASCIUGAMANI parete Ovest accanto al lavabo (libero rispetto a lavatrice e porta 70 cm) */}
-      <group>
-        <BoxCm x={accessories.towelHolder.x + 0.8} y={accessories.towelHolder.y} z={accessories.towelHolder.z} w={6} h={2.2} d={2.2} color="#23262b" roughness={0.35} metalness={0.82} />
-        <BoxCm x={accessories.towelHolder.x + 0.8} y={accessories.towelHolder.y} z={accessories.towelHolder.z + accessories.towelHolder.d} w={6} h={2.2} d={2.2} color="#23262b" roughness={0.35} metalness={0.82} />
-        <BoxCm x={accessories.towelHolder.x + 5.8} y={accessories.towelHolder.y + 0.2} z={accessories.towelHolder.z} w={1.8} h={1.8} d={accessories.towelHolder.d + 2.2} color="#23262b" roughness={0.35} metalness={0.82} />
-        {/* Asciugamano viso/mani color sabbia */}
-        <BoxCm x={accessories.towelHolder.x + 4.8} y={accessories.towelHolder.y - 28} z={accessories.towelHolder.z + 4} w={3.6} h={30} d={18} color="#ddd3c4" roughness={0.9} />
-      </group>
+            {/* Lavabo da APPOGGIO (bacinella ovale ceramica posata SOPRA la mensola y=83..97 cm) */}
+            <group position={[cmToM(shelfSlimSink.vessel.cx), cmToM(shelfSlimSink.vessel.y), cmToM(shelfSlimSink.vessel.cz)]}>
+              <mesh scale={[1, 1, shelfSlimSink.vessel.rz / shelfSlimSink.vessel.rx]} position={[0, cmToM(shelfSlimSink.vessel.h / 2), 0]} castShadow>
+                <cylinderGeometry args={[cmToM(shelfSlimSink.vessel.rx), cmToM(shelfSlimSink.vessel.rx * 0.78), cmToM(shelfSlimSink.vessel.h), 32]} />
+                <meshPhysicalMaterial color="#f8f8f6" roughness={0.14} clearcoat={0.85} clearcoatRoughness={0.08} />
+              </mesh>
+              {/* Cavità interna bacinella + piletta nero opaco */}
+              <mesh scale={[1, 1, (shelfSlimSink.vessel.rz - 2.2) / (shelfSlimSink.vessel.rx - 2.2)]} position={[0, cmToM(shelfSlimSink.vessel.h - 0.1), 0]}>
+                <cylinderGeometry args={[cmToM(shelfSlimSink.vessel.rx - 2.2), cmToM(shelfSlimSink.vessel.rx - 3.6), cmToM(1.4), 28]} />
+                <meshStandardMaterial color="#e0e5e9" roughness={0.16} />
+              </mesh>
+              <mesh position={[0, cmToM(shelfSlimSink.vessel.h + 0.65), 0]}>
+                <cylinderGeometry args={[0.025, 0.025, 0.008, 16]} />
+                <meshStandardMaterial color="#191b20" roughness={0.28} metalness={0.86} />
+              </mesh>
+            </group>
+
+            {/* Miscelatore alto a parete/piano nero opaco */}
+            <BoxCm x={282.2} y={83} z={shelfSlimSink.vessel.cz - 1.4} w={3.6} h={22} d={2.8} color="#17191d" roughness={0.28} metalness={0.86} />
+            <BoxCm x={284.5} y={103} z={shelfSlimSink.vessel.cz - 1.3} w={17} h={2.2} d={2.6} color="#17191d" roughness={0.28} metalness={0.86} />
+            <BoxCm x={283.6} y={96} z={shelfSlimSink.vessel.cz + 1.5} w={2.5} h={6.5} d={1.6} color="#17191d" roughness={0.28} metalness={0.86} />
+
+            {/* Mobiletto SLIM coordinato a SINISTRA guardando il lavabo (lato Sud +Z, prof. 27.1 cm vs mensola 46 cm -> 60 cm liberi da doccia!) */}
+            <group>
+              <BoxCm
+                x={shelfSlimSink.slimCabinet.x}
+                y={shelfSlimSink.slimCabinet.y}
+                z={shelfSlimSink.slimCabinet.z}
+                w={shelfSlimSink.slimCabinet.w}
+                h={shelfSlimSink.slimCabinet.h - 3}
+                d={shelfSlimSink.slimCabinet.d}
+                color="#34373e"
+                roughness={0.54}
+              />
+              {/* Top sottile coordinato castagno a filo y = 83 cm */}
+              <BoxCm
+                x={shelfSlimSink.slimCabinet.x}
+                y={shelfSlimSink.slimCabinet.y + shelfSlimSink.slimCabinet.h - 3}
+                z={shelfSlimSink.slimCabinet.z}
+                w={shelfSlimSink.slimCabinet.w + 0.6}
+                h={3}
+                d={shelfSlimSink.slimCabinet.d}
+                color="#7d4d2d"
+                roughness={0.44}
+              />
+              {/* 2 frontali ante/cassetti con gole nero opaco */}
+              <BoxCm x={shelfSlimSink.slimCabinet.x + shelfSlimSink.slimCabinet.w - 0.5} y={40} z={shelfSlimSink.slimCabinet.z + 2} w={1.2} h={18} d={shelfSlimSink.slimCabinet.d - 4} color="#3d414a" roughness={0.5} />
+              <BoxCm x={shelfSlimSink.slimCabinet.x + shelfSlimSink.slimCabinet.w + 0.4} y={56.5} z={shelfSlimSink.slimCabinet.z + 12} w={1.2} h={1.5} d={18} color="#16181c" roughness={0.28} metalness={0.82} />
+              <BoxCm x={shelfSlimSink.slimCabinet.x + shelfSlimSink.slimCabinet.w - 0.5} y={60} z={shelfSlimSink.slimCabinet.z + 2} w={1.2} h={18} d={shelfSlimSink.slimCabinet.d - 4} color="#3d414a" roughness={0.5} />
+              <BoxCm x={shelfSlimSink.slimCabinet.x + shelfSlimSink.slimCabinet.w + 0.4} y={76.5} z={shelfSlimSink.slimCabinet.z + 12} w={1.2} h={1.5} d={18} color="#16181c" roughness={0.28} metalness={0.82} />
+            </group>
+
+            {/* PORTA-ASCIUGAMANI riposizionato automaticamente sul lato DESTRO (Nord) sotto il bordo della mensola */}
+            <group>
+              <BoxCm x={shelfSlimSink.rightTowelBar.x} y={shelfSlimSink.rightTowelBar.y} z={shelfSlimSink.rightTowelBar.z + 1.5} w={2} h={2} d={3.2} color="#17191d" roughness={0.3} metalness={0.84} />
+              <BoxCm x={shelfSlimSink.rightTowelBar.x + shelfSlimSink.rightTowelBar.w - 2} y={shelfSlimSink.rightTowelBar.y} z={shelfSlimSink.rightTowelBar.z + 1.5} w={2} h={2} d={3.2} color="#17191d" roughness={0.3} metalness={0.84} />
+              <BoxCm x={shelfSlimSink.rightTowelBar.x} y={shelfSlimSink.rightTowelBar.y} z={shelfSlimSink.rightTowelBar.z} w={shelfSlimSink.rightTowelBar.w} h={1.8} d={1.8} color="#17191d" roughness={0.3} metalness={0.84} />
+              {/* Asciugamano viso/mani piegato sulla barra destra */}
+              <BoxCm x={shelfSlimSink.rightTowelBar.x + 6} y={shelfSlimSink.rightTowelBar.y - 26} z={shelfSlimSink.rightTowelBar.z - 0.6} w={20} h={26} d={3} color="#ddd3c4" roughness={0.92} />
+            </group>
+          </>
+        )}
+
+        {/* Specchio bagno RETROILLUMINATO LED caldo 3000K (attivo e valorizzato in modalità Notte!) */}
+        <group>
+          {/* Cornice LED posteriore emissiva */}
+          <mesh position={[cmToM(281.4), cmToM(146), cmToM(mirrorCenterZ)]}>
+            <boxGeometry args={[cmToM(0.9), cmToM(74), cmToM(mirrorW + 2)]} />
+            <meshStandardMaterial
+              color={isEvening ? '#ffd89e' : '#e4ddd2'}
+              emissive="#ffaa4c"
+              emissiveIntensity={isEvening ? 2.8 : 0.35}
+              roughness={0.32}
+            />
+          </mesh>
+          {/* Vetro specchio */}
+          <mesh position={[cmToM(282.4), cmToM(146), cmToM(mirrorCenterZ)]}>
+            <boxGeometry args={[cmToM(1.0), cmToM(71), cmToM(mirrorW - 1)]} />
+            <meshPhysicalMaterial
+              color="#dae6ee"
+              roughness={0.04}
+              metalness={0.94}
+              reflectivity={0.95}
+              clearcoat={1}
+              clearcoatRoughness={0.05}
+            />
+          </mesh>
+          {/* Wall-wash caldo sulla parete piastrellata dietro lo specchio */}
+          <mesh
+            position={[cmToM(281.15), cmToM(146), cmToM(mirrorCenterZ)]}
+            rotation={[0, Math.PI / 2, 0]}
+          >
+            <planeGeometry args={[cmToM(mirrorW + 42), cmToM(110)]} />
+            <meshBasicMaterial
+              map={glowTex}
+              color="#ffba6b"
+              transparent
+              opacity={isEvening ? 0.58 : 0.08}
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+            />
+          </mesh>
+        </group>
+      </EditableFurnitureGroup>
 
       {/* WC vicino finestra Nord (z = 18..56) */}
       <EditableFurnitureGroup

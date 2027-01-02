@@ -308,50 +308,67 @@ export function createAwningStripeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Tappeto materico essenziale per Camera (crema intrecciato + bordatura antracite/terracotta) */
-export function createRugTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  const rnd = seededRand(515);
+/** Tappeto moderno bouclé / lino greige-avorio caldo (#d8d0c4 / #cfc6b8) con bordatura tortora/antracite discreta */
+export function createBoucleRugTextures(): TexturePair {
+  const size = 512;
+  const cColor = document.createElement('canvas');
+  cColor.width = size;
+  cColor.height = size;
+  const ctx = cColor.getContext('2d')!;
 
-  ctx.fillStyle = '#ddd5c7';
-  ctx.fillRect(0, 0, 512, 512);
+  const cBump = document.createElement('canvas');
+  cBump.width = size;
+  cBump.height = size;
+  const bCtx = cBump.getContext('2d')!;
 
-  // Trama tessitura piatta
-  for (let y = 0; y < 512; y += 3) {
-    ctx.fillStyle = y % 6 === 0 ? 'rgba(90, 76, 60, 0.07)' : 'rgba(255, 252, 245, 0.1)';
-    ctx.fillRect(0, y, 512, 2);
+  const rnd = seededRand(717);
+  const tones = ['#dfd8cc', '#d8d0c4', '#cfc6b8', '#c6bdb0'];
+
+  ctx.fillStyle = '#d8d0c4';
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Micro-trama tessile bouclé opaca (nodi intrecciati regolari + variazione organica)
+  for (let y = 0; y < size; y += 4) {
+    const rowShift = (y / 4) % 2 === 0 ? 0 : 2;
+    for (let x = -2; x < size; x += 4) {
+      const pick = rnd();
+      const tone = tones[Math.min(tones.length - 1, Math.floor(pick * tones.length))];
+      const w = 3 + (rnd() > 0.65 ? 1 : 0);
+      const h = 2 + (rnd() > 0.55 ? 1 : 0);
+      ctx.fillStyle = tone;
+      ctx.fillRect(x + rowShift, y, w, h);
+
+      const bv = 104 + Math.round((pick - 0.5) * 68);
+      bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      bCtx.fillRect(x + rowShift, y, w, h);
+    }
   }
-  for (let x = 0; x < 512; x += 6) {
-    ctx.fillStyle = `rgba(110, 96, 80, ${0.03 + rnd() * 0.05})`;
-    ctx.fillRect(x, 0, 2, 512);
+
+  // Leggero melange orizzontale effetto lino pettinato
+  for (let y = 0; y < size; y += 8) {
+    ctx.fillStyle = `rgba(118, 108, 96, ${0.028 + rnd() * 0.025})`;
+    ctx.fillRect(0, y, size, 1.5);
   }
 
-  // Cornice grafica minimale antracite + terracotta
-  ctx.strokeStyle = '#26292f';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(26, 26, 460, 460);
-
-  ctx.strokeStyle = '#a8553c';
+  // Sottile bordatura sartoriale perimetrale (tortora 4px + antracite morbido 2px)
+  ctx.strokeStyle = '#8f8578';
   ctx.lineWidth = 4;
-  ctx.strokeRect(46, 46, 420, 420);
+  ctx.strokeRect(10, 10, size - 20, size - 20);
 
-  // Linee astratte sottili
-  ctx.strokeStyle = 'rgba(38, 41, 47, 0.25)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(46, 175);
-  ctx.lineTo(466, 175);
-  ctx.moveTo(46, 338);
-  ctx.lineTo(466, 338);
-  ctx.stroke();
+  ctx.strokeStyle = '#3a3d42';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(4, 4, size - 8, size - 8);
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  const map = new THREE.CanvasTexture(cColor);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const bumpMap = new THREE.CanvasTexture(cBump);
+  bumpMap.anisotropy = 4;
+
+  return { map, bumpMap };
 }
 
 /** Texture glow morbida per retroilluminazione LED calda dietro la testiera */

@@ -1,3 +1,5 @@
+import { useEffect, useMemo } from 'react';
+import * as THREE from 'three';
 import {
   KITCHEN_FURNITURE,
   getBaseFurnitureRect,
@@ -7,6 +9,7 @@ import {
   type FurnitureOverrides,
   type LightingMode,
 } from '../../data/floorplan';
+import { createSoftGlowTexture } from '../../utils/pbrMaterials';
 import { BoxCm } from './BoxCm';
 import { EditableFurnitureGroup } from './EditableFurnitureGroup';
 
@@ -43,6 +46,8 @@ export function KitchenFurniture({
   onDragEnd,
 }: KitchenFurnitureProps) {
   const { linearRun, fridge, table } = KITCHEN_FURNITURE;
+  const glowTex = useMemo(() => createSoftGlowTexture(), []);
+  useEffect(() => () => glowTex.dispose(), [glowTex]);
   const runX = linearRun.x;
   const depth = linearRun.depthCm;
   const counterH = linearRun.counterHeightCm;
@@ -180,16 +185,32 @@ export function KitchenFurniture({
           );
         })}
 
-        {/* Striscia LED calda sottopensile (3200K) valorizzata in modalità Sera */}
-        <mesh position={[(runX + depth - 24 + 0.8) * 0.01, (wallBottom - 2.3) * 0.01, (62 + 109) * 0.01]}>
-          <boxGeometry args={[0.016, 0.006, 2.18]} />
-          <meshStandardMaterial
-            color={lightingMode === 'evening' ? '#ffe0b0' : '#ebe3d5'}
-            emissive="#ffc478"
-            emissiveIntensity={lightingMode === 'evening' ? 2.4 : 0.35}
-            roughness={0.35}
-          />
-        </mesh>
+        {/* Barra LED calda sottopensile (3200K) + alone morbido sullo schienale in modalità Notte */}
+        <group>
+          <mesh position={[(runX + depth - 24 + 1.3) * 0.01, (wallBottom - 2.2) * 0.01, (63 + 108) * 0.01]}>
+            <boxGeometry args={[0.026, 0.012, 2.16]} />
+            <meshStandardMaterial
+              color={lightingMode === 'evening' ? '#ffe4b8' : '#e6ddd0'}
+              emissive="#ffb35c"
+              emissiveIntensity={lightingMode === 'evening' ? 3.2 : 0.45}
+              roughness={0.28}
+            />
+          </mesh>
+          <mesh
+            position={[(runX + depth - 2.0) * 0.01, (wallBottom - 26) * 0.01, (63 + 108) * 0.01]}
+            rotation={[0, -Math.PI / 2, 0]}
+          >
+            <planeGeometry args={[2.32, 0.56]} />
+            <meshBasicMaterial
+              map={glowTex}
+              color="#ffba6b"
+              transparent
+              opacity={lightingMode === 'evening' ? 0.52 : 0.08}
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+            />
+          </mesh>
+        </group>
       </EditableFurnitureGroup>
 
       {/* FRIGORIFERO libero lato sinistro (Ovest) — modificabile */}

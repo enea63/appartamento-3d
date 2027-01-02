@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
+  ArrowLeftRight,
+  Bath,
   BedDouble,
+  Bookmark,
   Check,
   ChevronDown,
   ChevronUp,
@@ -25,7 +28,9 @@ import {
   ZERO_TRANSFORM,
   getNearestObstacleMeasurement,
   isFurnitureLocked,
+  type BathSinkMode,
   type BedroomLayoutPresetId,
+  type BedroomLayoutSwitchId,
   type BedsideMode,
   type CheckSeverity,
   type EditableFurnitureId,
@@ -40,6 +45,9 @@ interface FurnitureEditPanelProps {
   wardrobeWidthCm: number;
   wardrobeDepthCm: number;
   activeBedroomPreset: BedroomLayoutPresetId | null;
+  bedroomLayoutSwitch: BedroomLayoutSwitchId;
+  bathSinkMode: BathSinkMode;
+  slotHasData: [boolean, boolean];
   constrainToWalls: boolean;
   awningOpen: boolean;
   lightingMode: LightingMode;
@@ -54,6 +62,10 @@ interface FurnitureEditPanelProps {
   onToggleAwning: () => void;
   onToggleLighting: () => void;
   onToggleBedsideMode: () => void;
+  onToggleBathSinkMode: () => void;
+  onSwitchBedroomLayout: (target?: BedroomLayoutSwitchId) => void;
+  onSaveSlot: (slotIndex: 1 | 2) => void;
+  onLoadSlot: (slotIndex: 1 | 2) => boolean;
   onSliderStart: () => void;
   onSliderEnd: () => void;
   onSetOffset: (id: EditableFurnitureId, axis: 'x' | 'z', valueCm: number) => void;
@@ -75,6 +87,9 @@ export function FurnitureEditPanel({
   wardrobeWidthCm,
   wardrobeDepthCm,
   activeBedroomPreset,
+  bedroomLayoutSwitch,
+  bathSinkMode,
+  slotHasData,
   constrainToWalls,
   awningOpen,
   lightingMode,
@@ -89,6 +104,10 @@ export function FurnitureEditPanel({
   onToggleAwning,
   onToggleLighting,
   onToggleBedsideMode,
+  onToggleBathSinkMode,
+  onSwitchBedroomLayout,
+  onSaveSlot,
+  onLoadSlot,
   onSliderStart,
   onSliderEnd,
   onSetOffset,
@@ -131,8 +150,16 @@ export function FurnitureEditPanel({
   const sev = itemSeverities[selectedId];
 
   const nearest = useMemo(
-    () => getNearestObstacleMeasurement(selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode),
-    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode]
+    () =>
+      getNearestObstacleMeasurement(
+        selectedId,
+        wardrobeWidthCm,
+        wardrobeDepthCm,
+        overrides,
+        bedsideMode,
+        bathSinkMode
+      ),
+    [selectedId, wardrobeWidthCm, wardrobeDepthCm, overrides, bedsideMode, bathSinkMode]
   );
 
   const nudgeAxis = (delta: number) => {
@@ -362,17 +389,88 @@ export function FurnitureEditPanel({
             )}
 
             {meta.roomId === 'camera' && (
+              <>
+                <button
+                  id="btn-pill-switch-bedroom"
+                  type="button"
+                  className={`edit-pill-tag ${bedroomLayoutSwitch === 'wardrobe-west' ? 'is-active' : ''}`}
+                  onClick={() => onSwitchBedroomLayout()}
+                >
+                  <ArrowLeftRight size={11} />
+                  <span>{bedroomLayoutSwitch === 'wardrobe-west' ? 'Armadio Ovest' : 'Armadio Sud'}</span>
+                </button>
+                <button
+                  id="btn-toggle-bedside"
+                  type="button"
+                  className={`edit-pill-tag ${bedsideMode === 'nightstands' ? 'is-active' : ''}`}
+                  onClick={onToggleBedsideMode}
+                  aria-pressed={bedsideMode === 'nightstands'}
+                >
+                  <BedDouble size={11} />
+                  <span>{bedsideMode === 'nightstands' ? 'Comodini' : 'Mensole'}</span>
+                </button>
+              </>
+            )}
+
+            {meta.roomId === 'bagno' && (
               <button
-                id="btn-toggle-bedside"
+                id="btn-pill-toggle-bath-sink"
                 type="button"
-                className={`edit-pill-tag ${bedsideMode === 'nightstands' ? 'is-active' : ''}`}
-                onClick={onToggleBedsideMode}
-                aria-pressed={bedsideMode === 'nightstands'}
+                className={`edit-pill-tag ${bathSinkMode === 'shelf-slim' ? 'is-active' : ''}`}
+                onClick={onToggleBathSinkMode}
+                aria-pressed={bathSinkMode === 'shelf-slim'}
               >
-                <BedDouble size={11} />
-                <span>{bedsideMode === 'nightstands' ? 'Comodini' : 'Mensole'}</span>
+                <Bath size={11} />
+                <span>{bathSinkMode === 'shelf-slim' ? 'Mensola + Slim' : 'Lavabo Std'}</span>
               </button>
             )}
+
+            <button
+              id="btn-save-slot-1"
+              type="button"
+              className="edit-pill-tag"
+              onClick={() => {
+                onSaveSlot(1);
+                setStatusMsg({ ok: true, text: 'Salvato Slot 1' });
+              }}
+            >
+              <Bookmark size={11} />
+              <span>Salva S1</span>
+            </button>
+            <button
+              id="btn-load-slot-1"
+              type="button"
+              className="edit-pill-tag"
+              disabled={!slotHasData[0]}
+              onClick={() => {
+                if (onLoadSlot(1)) setStatusMsg({ ok: true, text: 'Caricato Slot 1' });
+              }}
+            >
+              <span>S1</span>
+            </button>
+            <button
+              id="btn-save-slot-2"
+              type="button"
+              className="edit-pill-tag"
+              onClick={() => {
+                onSaveSlot(2);
+                setStatusMsg({ ok: true, text: 'Salvato Slot 2' });
+              }}
+            >
+              <Bookmark size={11} />
+              <span>Salva S2</span>
+            </button>
+            <button
+              id="btn-load-slot-2"
+              type="button"
+              className="edit-pill-tag"
+              disabled={!slotHasData[1]}
+              onClick={() => {
+                if (onLoadSlot(2)) setStatusMsg({ ok: true, text: 'Caricato Slot 2' });
+              }}
+            >
+              <span>S2</span>
+            </button>
 
             <button
               id="btn-pill-toggle-lighting"
@@ -382,7 +480,7 @@ export function FurnitureEditPanel({
               aria-pressed={lightingMode === 'evening'}
             >
               {lightingMode === 'evening' ? <Moon size={11} /> : <Sun size={11} />}
-              <span>{lightingMode === 'evening' ? 'Sera' : 'Giorno'}</span>
+              <span>{lightingMode === 'evening' ? 'Notte' : 'Giorno'}</span>
             </button>
 
             <button
@@ -537,6 +635,19 @@ export function FurnitureEditPanel({
 
       {meta.roomId === 'camera' && (
         <>
+          <button
+            id="btn-rail-switch-bedroom"
+            type="button"
+            className={`edit-mini-toggle full ${bedroomLayoutSwitch === 'wardrobe-west' ? 'is-active' : ''}`}
+            onClick={() => onSwitchBedroomLayout()}
+          >
+            <ArrowLeftRight size={12} />
+            <span>
+              {bedroomLayoutSwitch === 'wardrobe-west'
+                ? 'Layout A: Armadio Ovest'
+                : 'Layout B: Armadio Sud'}
+            </span>
+          </button>
           <div className="edit-preset-grid">
             {BEDROOM_LAYOUT_PRESETS.map((preset) => (
               <button
@@ -570,11 +681,77 @@ export function FurnitureEditPanel({
               aria-pressed={lightingMode === 'evening'}
             >
               {lightingMode === 'evening' ? <Moon size={12} /> : <Sun size={12} />}
-              <span>{lightingMode === 'evening' ? 'Sera' : 'Giorno'}</span>
+              <span>{lightingMode === 'evening' ? 'Notte' : 'Giorno'}</span>
             </button>
           </div>
         </>
       )}
+
+      {meta.roomId === 'bagno' && (
+        <button
+          id="btn-rail-toggle-bath-sink"
+          type="button"
+          className={`edit-mini-toggle full ${bathSinkMode === 'shelf-slim' ? 'is-active' : ''}`}
+          onClick={onToggleBathSinkMode}
+          aria-pressed={bathSinkMode === 'shelf-slim'}
+        >
+          <Bath size={12} />
+          <span>
+            {bathSinkMode === 'shelf-slim'
+              ? 'Lavabo: Mensola + Mobile Slim'
+              : 'Lavabo: Standard sospeso'}
+          </span>
+        </button>
+      )}
+
+      <div className="edit-slots-grid" aria-label="Slot rapidi salvataggio">
+        <button
+          id="btn-save-slot-1"
+          type="button"
+          className="edit-action-btn"
+          onClick={() => {
+            onSaveSlot(1);
+            setStatusMsg({ ok: true, text: 'Salvato Slot 1' });
+          }}
+        >
+          <Bookmark size={11} />
+          <span>Salva 1</span>
+        </button>
+        <button
+          id="btn-load-slot-1"
+          type="button"
+          className="edit-action-btn"
+          disabled={!slotHasData[0]}
+          onClick={() => {
+            if (onLoadSlot(1)) setStatusMsg({ ok: true, text: 'Caricato Slot 1' });
+          }}
+        >
+          <span>Slot 1</span>
+        </button>
+        <button
+          id="btn-save-slot-2"
+          type="button"
+          className="edit-action-btn"
+          onClick={() => {
+            onSaveSlot(2);
+            setStatusMsg({ ok: true, text: 'Salvato Slot 2' });
+          }}
+        >
+          <Bookmark size={11} />
+          <span>Salva 2</span>
+        </button>
+        <button
+          id="btn-load-slot-2"
+          type="button"
+          className="edit-action-btn"
+          disabled={!slotHasData[1]}
+          onClick={() => {
+            if (onLoadSlot(2)) setStatusMsg({ ok: true, text: 'Caricato Slot 2' });
+          }}
+        >
+          <span>Slot 2</span>
+        </button>
+      </div>
 
       <div className="edit-telemetry">
         <span>
